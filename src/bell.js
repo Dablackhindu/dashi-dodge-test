@@ -18,7 +18,7 @@ const orb = (n, stops) => sheet(n, n, c => { const g = c.createRadialGradient(n 
 const key = (t, gold) => sheet(200, 210, c => {
   c.fillStyle = '#2b2030'; c.beginPath(); c.roundRect(16, 16, 168, 180, 40); c.fill(); c.fillStyle = gold ? '#e8a11d' : '#d8c9ab'; c.beginPath(); c.roundRect(26, 26, 148, 160, 32); c.fill(); c.fillStyle = gold ? '#ffd66b' : '#fdf4e3'; c.beginPath(); c.roundRect(26, 26, 148, 140, 32); c.fill(); c.fillStyle = c.strokeStyle = '#2b2030';
   if (t === 'tap') { c.lineWidth = 9; for (const r of [22, 46]) { c.beginPath(); c.arc(100, 96, r, 0, TAU); c.stroke(); } c.beginPath(); c.arc(100, 96, 13, 0, TAU); c.fill(); }
-  else { c.font = '900 112px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(t, 100, 136); }
+  else { c.font = '400 132px "Dashi Display","Dashi Text",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(t, 100, 136); }
 });
 const lock = () => sheet(120, 140, c => { c.lineCap = 'round'; c.strokeStyle = '#2b2030'; c.lineWidth = 26; c.beginPath(); c.arc(60, 52, 27, Math.PI, 0); c.lineTo(87, 74); c.moveTo(33, 52); c.lineTo(33, 74); c.stroke(); c.strokeStyle = '#fdf4e3'; c.lineWidth = 12; c.stroke(); c.fillStyle = '#2b2030'; c.beginPath(); c.roundRect(12, 62, 96, 72, 18); c.fill(); c.fillStyle = '#fdf4e3'; c.beginPath(); c.roundRect(19, 69, 82, 58, 12); c.fill(); c.fillStyle = '#2b2030'; c.beginPath(); c.arc(60, 94, 9, 0, TAU); c.fill(); c.fillRect(56, 96, 8, 18); });
 
@@ -39,6 +39,7 @@ export function createBell(cv, marker, edge, toll = () => {}) {
   };
   const api = {
     state: st, W, H,
+    letters() { S.keys = { keys: key('E'), pad: key('Y'), touch: key('tap') }; S.gold = { keys: key('E', 1), pad: key('Y', 1), touch: key('tap', 1) }; mkFor = ''; idle = false; }, // painted again once the font is there
     full() { st.slam = 0; st.wild = 0; st.slams++; mk = 0; beat = 1; if (!st.calm) { wave(1.5); for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, v = 160 + Math.random() * 300; spark(BIG[0], BIG[1] + 80, Math.cos(a) * v, Math.sin(a) * v - 60, 0.5 + Math.random() * 0.5, 0.5); } } },
     fire() { st.burst = 0; st.bursts++; st.wild = 0; st.slam = 9; for (let i = 0; i < SH; i++) { const o = i * 6, x = (i % 4 - 1.5) * 24, y = ((i >> 2) - 1.5) * 24, v = st.calm ? 1.6 : 5 + Math.random() * 3; shard[o] = 0; shard[o + 1] = 0; shard[o + 2] = x * v; shard[o + 3] = y * v - (st.calm ? 20 : 150); shard[o + 4] = (Math.random() - 0.5) * (st.calm ? 1 : 11); shard[o + 5] = 0; } if (!st.calm) { wave(1.7); for (let i = 0; i < 40; i++) { const a = Math.random() * TAU, v = 120 + Math.random() * 420; spark(BIG[0], BIG[1] + 85, Math.cos(a) * v, Math.sin(a) * v, 0.4 + Math.random() * 0.6, 0.6); } } },
     reset() { st.burst = st.slam = 9; st.wild = st.held = 0; was = shown = beat = big = mk = 0; kick = glint = 9; P.fill(0); ring.fill(9); idle = false; },
@@ -47,7 +48,7 @@ export function createBell(cv, marker, edge, toll = () => {}) {
     update(dt, sim, device, draw = true) {
       const v = sim.meter, full = v >= 1, d = face(device); st.device = d; st.want = full && !!sim.asked;
       if (v > was + 1e-4 && v < 1) { kick = 0; glint = 0; } was = v; shown = v < shown ? v : Math.min(v, shown + dt * 0.9);
-      const held = full && !sim.eventReady; st.held = clamp(st.held + (held ? dt : -dt) * 6, 0, 1); st.slam += dt; st.burst += dt; kick += dt; glint += dt;
+      const held = full && !(sim.canBreak ?? sim.eventReady); st.held = clamp(st.held + (held ? dt : -dt) * 6, 0, 1); st.slam += dt; st.burst += dt; kick += dt; glint += dt;
       st.phase = st.burst < 0.9 ? 'burst' : !full ? 'fill' : st.slam < 0.75 ? 'slam' : held ? 'held' : 'ready';
       const ready = st.phase === 'ready'; if (ready) st.wild += dt;
       const go = full ? clamp(st.wild / 10, 0, 1) : 0, loose = 1 - st.held; big += ((full ? lerp(1, 0.45, st.held) : 0) - big) * (1 - Math.exp(-dt * 11)); beat *= Math.exp(-dt * 6);

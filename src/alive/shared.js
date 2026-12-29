@@ -23,11 +23,23 @@ const TINT = [ // blossom, summer green, red maple, snow : haze tint, glow tint,
 ];
 const tA = new THREE.Color(), tB = new THREE.Color(), KEY = ['zen', 'sky', 'haze', 'glow', 'sun'];
 export const LIGHT = { zen: new THREE.Color(), sky: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), sun: new THREE.Color(), el: 0, az: 0, night: 0, dir: new THREE.Vector3() };
+// a boss gauntlet leans the light towards its own colours: k = how far, set = its numbers (see bossets.js)
+export const MOOD = { k: 0, id: '', set: null }, LAST = { season: 0, time: 0 };
 export function mixLight(season, time) {
+  LAST.season = season; LAST.time = time;
   const d = ((time % 4) + 4) % 4, i = Math.floor(d), f = d - i, a = DAY[i], b = DAY[(i + 1) % 4], s = Math.min(3, Math.max(0, season)), j = Math.min(2, Math.floor(s)), g = s - j, p = TINT[j], q = TINT[j + 1], L = LIGHT;
   for (const k of KEY) L[k].lerpColors(a[k], b[k], f); for (const k of ['el', 'az', 'night']) L[k] = a[k] + (b[k] - a[k]) * f;
-  const k = p.k + (q.k - p.k) * g; tint(L.haze, tA.lerpColors(p.haze, q.haze, g), k); tint(L.sky, tA, k * .6); tint(L.glow, tB.lerpColors(p.glow, q.glow, g), k * .8);
+  const k = p.k + (q.k - p.k) * g; tint(L.haze, tA.lerpColors(p.haze, q.haze, g), k); tint(L.sky, tA, k * .6); tint(L.glow, tB.lerpColors(p.glow, q.glow, g), k * .8); if (MOOD.k > 0) { const A = MOOD.set.a; for (const n of KEY) L[n].lerp(A[n], MOOD.k); L.night += (MOOD.set.night - L.night) * MOOD.k; }
   L.dir.set(Math.sin(L.az) * Math.cos(L.el), Math.sin(L.el), -Math.cos(L.az) * Math.cos(L.el)); return L;
+}
+// the same steps as relight() in alive.js, run while a mood is on
+let moodOn = false;
+export function moodLight(scene) {
+  if (!MOOD.k && !moodOn) return; moodOn = MOOD.k > 0;
+  const season = LAST.season, L = mixLight(season, LAST.time), white = Math.max(0, season - 2) * (1 - L.night); L.glow.multiplyScalar(1 - .6 * white); L.haze.multiplyScalar(1 - .3 * white);
+  U.uNight.value = L.night; U.uSunCol.value.copy(L.sun); U.uGlow.value.copy(L.glow); U.uHaze.value.copy(L.haze); U.uSky.value.copy(L.sky); U.uZen.value.copy(L.zen);
+  if (scene.fog) { scene.fog.color.copy(L.haze); scene.fog.density = .0036 + .0012 * L.night + .0008 * Math.max(0, season - 2) + (MOOD.set ? MOOD.set.fog * MOOD.k : 0); }
+  fogData[4] = L.glow.r; fogData[5] = L.glow.g; fogData[6] = L.glow.b; fogData[12] = L.haze.r * 1.04; fogData[13] = L.haze.g * 1.04; fogData[14] = L.haze.b * 1.04;
 }
 const tint = (c, t, k) => { c.r *= 1 + (t.r - 1) * k; c.g *= 1 + (t.g - 1) * k; c.b *= 1 + (t.b - 1) * k; };
 

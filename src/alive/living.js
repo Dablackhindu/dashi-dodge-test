@@ -1,6 +1,7 @@
 // Moves the living things: the glowing eye follows the chef, the lid blinks, jaws chatter, arms reach, the lucky cat beckons.
 // It finds them by node name (see assets/world/sizes.json), so whoever spawns them has nothing to do.
 import * as THREE from 'three';
+import { moodLight } from './shared.js';
 const v = new THREE.Vector3();
 export function buildLiving() {
   const seen = new WeakMap(); let scan = 0, cat = null;
@@ -15,7 +16,7 @@ export function buildLiving() {
     const a = Math.sin(t * (2.2 + near * 5) + k); if (b.L) b.L.rotation.set(a * .16 - near * .22, 0, a * .10); if (b.R) b.R.rotation.set(-a * .16 - near * .22, 0, a * .10);
     if (b.paw) b.paw.rotation.x = .28 * Math.sin(t * 4.2) + .1;
   };
-  return { update(t, st, scene) { // rec.obj is the model the game put there; that is the same object world.js pooled
+  return { update(t, st, scene) { moodLight(scene); // rec.obj is the model the game put there; that is the same object world.js pooled
     const O = st.obstacles; if (O) for (let i = 0; i < O.length; i++) { const r = O[i], o = r.obj; if (!o || !r.old && !o.userData.old) continue; const d = r.s - st.s; if (d < -4 || d > 60) continue; pose(bones(o), t, Math.abs(d), st); }
     if (t - scan > .4 || t < scan) { scan = t; cat = null; for (const c of scene.children) if (c.visible && c.userData.kind === 'lucky_cat') cat = c; } if (cat) pose(bones(cat), t, 9, st);
   }, bones, pose };

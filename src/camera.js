@@ -23,7 +23,7 @@ const SIDE = [
   [[0, 76, 8, 0.170, 2.2, 0.24], [0.28, 88, 6, 0.164, 2.2, 0.22], [0.52, 64, 12, 0.172, 2.4, 0.26], [0.78, 80, 7, 0.176, 2.1, 0.24], [1, 60, 11, 0.176, 2.3, 0.27]],
   [[0, 52, 13, 0.176, 2.4, 0.28], [0.30, 74, 7, 0.180, 2.1, 0.25], [0.56, 88, 5, 0.166, 2.2, 0.22], [0.80, 66, 9, 0.172, 2.2, 0.26], [1, 56, 12, 0.178, 2.3, 0.28]],
 ];
-export const SIDE_FOV = 37, SEE = 1.4; // seconds of path he can always see ahead (the rule is 1.3)
+export const SIDE_FOV = 37, SEE = 1.78; // seconds of path he can always see ahead (the rule is 1.3; the rest is spare for when he drops from a storey)
 const TV = Math.tan(SIDE_FOV * RAD / 2), CHEF = 1.76;
 class Follow { // critically damped, the same at any frame rate
   constructor() { this.v = 0; this.d = 0; }
@@ -36,8 +36,8 @@ export const pathAhead = (yaw, d, th, m) => { const a = yaw - Math.atan(th); ret
 
 export function createCamera(aspect) {
   const camera = new PerspectiveCamera(58.7, aspect, 0.15, 700); camera.rotation.order = 'YXZ';
-  const now = { ...RUN }, from = { ...RUN }, view = { k: 0, yaw: 0 }, sh = [0, 0, 0, 0, 0, 0], f = { yaw: new Follow(), pitch: new Follow(), dist: new Follow(), lift: new Follow(), place: new Follow(), y: new Follow() };
-  let name = 'run', t = 1, len = 1, shake = 0, clock = 0, fast = 0, dash = 0, was = 0, table = 0;
+  const now = { ...RUN }, from = { ...RUN }, view = { k: 0, yaw: 0 }, sh = [0, 0, 0, 0, 0, 0], f = { yaw: new Follow(), pitch: new Follow(), dist: new Follow(), lift: new Follow(), place: new Follow(), y: new Follow(), x: new Follow() };
+  let name = 'run', t = 1, len = 1, shake = 0, punch = 0, clock = 0, fast = 0, dash = 0, was = 0, table = 0;
   const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion:reduce)').matches, mix = (a, b, k) => a + (b - a) * k;
   const upright = wide => MathUtils.clamp(2 * Math.atan(Math.tan(wide * RAD / 2) / Math.max(0.4, camera.aspect)) / RAD, 40, 95), lens = v => { if (Math.abs(camera.fov - v) > 0.004) { camera.fov = v; camera.updateProjectionMatrix(); } };
   const aimSide = (dt, st, sim) => {
@@ -45,27 +45,30 @@ export function createCamera(aspect) {
     const T = SIDE[table], u = a >= 0 ? sat((st.s / 24 - a) / sim.sideLen(a)) : 1; let n = 0; while (n < T.length - 2 && u > T[n + 1][0]) n++; const A = T[n], B = T[n + 1], q = ease((u - A[0]) / (B[0] - A[0])); for (let j = 1; j < 6; j++) sh[j] = mix(A[j], B[j], q);
     const th = TV * camera.aspect, m = 1 - 2 * sh[5], need = SEE * Math.max(st.speed, sim.speed) + 0.6; let yaw = sh[1] * RAD, d = CHEF / (2 * TV * sh[3]) * (Math.sin(yaw) + m * th * Math.cos(yaw)) / Math.sin(yaw); // from him, not from the point it looks at
     // the faster he runs, the more the camera stays behind him, then steps back: the way ahead is always in the picture
-    if (pathAhead(yaw, d, th, m) < need) { let lo = 50 * RAD, hi = yaw; if (pathAhead(lo, d, th, m) < need) { d *= need / pathAhead(lo, d, th, m); yaw = lo; } else { for (let j = 0; j < 9; j++) { const h = (lo + hi) / 2; if (pathAhead(h, d, th, m) < need) hi = h; else lo = h; } yaw = lo; } }
-    if (was === 0) { f.yaw.set(yaw); f.pitch.set(sh[2] * RAD); f.dist.set(d); f.lift.set(sh[4]); f.place.set(sh[5]); f.y.set(st.y * 0.2); }
+    const deep = Math.max(2.3, -sim.tx), ahead = w => pathAhead(w, d, th, m) - deep / Math.tan(Math.max(0.12, w - Math.atan(th))); // on a deck he is further back than what stands on the path, and that leaves the picture sooner
+    if (ahead(yaw) < need) { let lo = 50 * RAD, hi = yaw; if (ahead(lo) < need) { const K = pathAhead(lo, d, th, m); d *= (need + K - ahead(lo)) / K; yaw = lo; } else { for (let j = 0; j < 9; j++) { const h = (lo + hi) / 2; if (ahead(h) < need) hi = h; else lo = h; } yaw = lo; } }
+    if (was === 0) { f.yaw.set(yaw); f.pitch.set(sh[2] * RAD); f.dist.set(d); f.lift.set(sh[4]); f.place.set(sh[5]); f.y.set(0); f.x.set(0); }
     if (st.air) { const e = Math.exp(-14 * dt); f.yaw.d *= e; f.pitch.d *= e; f.yaw.to(f.yaw.v, 1.3, dt); f.pitch.to(f.pitch.v, 1.3, dt); } // held still in the air: a jump slides the picture, never turns it
     else { f.yaw.to(yaw, 1.3, dt); f.pitch.to(sh[2] * RAD, 1.3, dt); }
-    f.dist.to(d, 1.4, dt); f.lift.to(sh[4], 1.2, dt); f.place.to(sh[5], 1.4, dt); f.y.to(st.y * 0.2, 0.5, dt);
+    f.dist.to(d, 1.4, dt); f.lift.to(sh[4], 1.2, dt); f.place.to(sh[5], 1.4, dt); f.y.to((st.floor || 0) * 0.52 + (st.y - (st.floor || 0)) * 0.2, 0.34, dt); f.x.to(sim.tx, 0.36, dt); // he may be three storeys up: the picture follows the floor he is on, or is about to land on
   };
   const place = st => {
     // both views are the same thing: a point to look at, an angle and a distance. The swing blends those, so it goes round him in an arc.
     let p = -now.pitch * RAD, y = now.yaw * RAD, d = UNREAL.boom, v = upright(now.fov + fast * FAST + dash * 3), tx = st.x + now.side - d * Math.sin(y) * Math.cos(p), ty = now.up - d * Math.sin(p), tz = now.back - d * Math.cos(y) * Math.cos(p); const k = view.k;
-    if (k > 0) { const th = TV * camera.aspect, m = 1 - 2 * f.place.v; p = mix(p, f.pitch.v, k); y = mix(y, f.yaw.v, k); d = Math.exp(mix(Math.log(d), Math.log(f.dist.v), k)); v = 2 * Math.atan(mix(Math.tan(v * RAD / 2), TV, k)) / RAD; tx = mix(tx, st.x, k); ty = mix(ty, f.lift.v + f.y.v, k); tz = mix(tz, -lead(f.yaw.v, f.dist.v, th, m), k); }
+    if (k > 0) { const th = TV * camera.aspect, m = 1 - 2 * f.place.v; p = mix(p, f.pitch.v, k); y = mix(y, f.yaw.v, k); d = Math.exp(mix(Math.log(d), Math.log(f.dist.v), k)); v = 2 * Math.atan(mix(Math.tan(v * RAD / 2), TV, k)) / RAD; tx = mix(tx, f.x.v, k); ty = mix(ty, f.lift.v + f.y.v, k); tz = mix(tz, -lead(f.yaw.v, f.dist.v, th, m), k); }
     camera.position.set(tx + d * Math.sin(y) * Math.cos(p), ty + d * Math.sin(p), -st.s + tz + d * Math.cos(y) * Math.cos(p)); camera.rotation.set(-p, y, 0); view.yaw = y;
     if (shake > 0) { const q = shake * shake * 0.07; camera.position.x += Math.sin(clock * 71) * q; camera.position.y += Math.sin(clock * 83 + 1) * q; }
+    if (punch > 0) v -= 5 * Math.sin(punch * Math.PI) * punch; // in and out within a quarter of a second, then exactly the approved view again
     lens(v); camera.updateMatrixWorld();
   };
   const rig = {
     camera, now, view, f, get name() { return name; },
     shot(to, secs = 0.8) { if (to === name || !SHOTS[to]) return; for (let i = 0; i < PARTS.length; i++) from[PARTS[i]] = now[PARTS[i]]; name = to; t = 0; len = Math.max(0.001, secs); },
     bump(k) { if (!calm) shake = Math.max(shake, k); },
-    snap(st) { name = 'run'; t = len = 1; Object.assign(now, RUN); shake = fast = dash = was = view.k = 0; place(st); },
+    punch() { if (!calm) punch = 1; },
+    snap(st) { punch = 0; name = 'run'; t = len = 1; Object.assign(now, RUN); shake = fast = dash = was = view.k = 0; place(st); },
     update(dt, st, sim) {
-      clock += dt; shake = Math.max(0, shake - dt * 2.6); const ev = sim.ev;
+      clock += dt; shake = Math.max(0, shake - dt * 2.6); punch = Math.max(0, punch - dt * 4); const ev = sim.ev;
       if (st.mode === 'shrine') rig.shot('shrine', 0.9); else if (st.mode === 'grace' || st.mode === 'summary') rig.shot('end', 2.4); else if (sim.b.leap) rig.shot('drop', 0.45); else if (ev.on && !ev.leapt && !(st.fall > 1.75)) rig.shot('tower', 0.9); else rig.shot('run', 0.8);
       if (t < len) { t = Math.min(len, t + dt); const k = ease(t / len), to = SHOTS[name]; for (let i = 0; i < PARTS.length; i++) { const p = PARTS[i]; now[p] = from[p] + (to[p] - from[p]) * k; } }
       fast += (sat((st.speed - 8) / 8) - fast) * (1 - Math.exp(-2.2 * dt)); dash += ((sim.has('dash') ? 1 : 0) - dash) * (1 - Math.exp(-5 * dt));

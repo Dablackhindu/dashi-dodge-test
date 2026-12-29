@@ -1,36 +1,53 @@
 // Dashi Dodge: sound. initAudio(bus) -> {start(), update(dt,state), setMuted(b)}.
-// Nothing is created or played until a key has been pressed. Assets are built by tools/audio_build.py.
+// Nothing is played until a key has been pressed: the player is built silent and suspended, so that press is answered at once. Assets are built by tools/audio_build.py.
 const DIR = new URL('../assets/audio/', import.meta.url);
 
 // the nine music loops are the same length, start on the same sample and are only ever faded
 const MUSIC = ['m_c_base', 'm_c_mel', 'm_r_base', 'm_r_mel', 'm_taiko', 'm_noh', 'm_drive', 'm_streak', 'm_tension'];
+const BOSS = ['barrels', 'kitchen', 'pot'], BOSS_MUSIC = BOSS.map(b => 'm_boss_' + b);   // 8 bars each, in step with the rest
 const BEDS = ['a_birds', 'a_bamboo', 'a_stream', 'a_winter'];
 //                 birds bamboo stream winter   (season k 0 blossom, 1 green, 2 red maple, 3 snow)
 const SEASONS = [[1, .45, 0, 0], [.7, .6, 0, 0], [.3, 1, 0, .12], [.04, .3, 0, 1]];
 const SEASON_NAMES = { spring: 0, blossom: 0, summer: 1, green: 1, autumn: 2, maple: 2, red: 2, winter: 3, snow: 3 };
+// how loud menu drums and the long call are, in dB. Tune here. start = entering the game or carrying on from pause; quiet = shop and shrine
+const MENU_DB = { start: 0, quiet: -5, menu: -3 };
+const PLACES = { title: 'start', start: 'start', resume: 'start', shop: 'quiet', shrine: 'quiet' };
+// one call at a time: a call only starts over one of the same rank or lower
+const RANK = { confirm: 1, streak: 2, stage: 3, gStart: 3, gClear: 4, shield: 5, power: 5, meter: 6, gate: 6, hit: 7, path: 8, end: 9 };
+const LONGS = ['c_long1', 'c_long2', 'c_long3', 'c_long4'], SHORTS = ['c_short1', 'c_short2', 'c_short3', 'c_short4'];
+const BIGS = ['tk_big1', 'tk_big2', 'tk_big3'], TAPS = ['tk_menu1', 'tk_menu2', 'tk_menu3', 'tk_menu4'], CRACKS = ['ts_crack1', 'ts_crack2', 'ts_crack3'];
+const MENU_FIRST = [...TAPS, ...LONGS];                      // unpacked before everything else, so the first key press can be answered
+const POWER_LIFT = { magnet: .97, shield: .92, dash: 1.1, slow: .88, multi: 1.04, fortune: 1.0, purge: 1.07, cat: 1.13 };
 const COIN_STEPS = [0, 2, 5, 7, 9, 12, 14, 17];
 const WOOD = /crate|barrel|basket|cart|pole|bamboo|tool/, METAL = /pan|knives|knife|board/, CLOTH = /noren|beam|cloth|lantern/, WET = /puddle|soy|water|stream|splash/;
+// what each background character sounds like before it throws, and what lands
+const WARN = { tanuki: 'w_tanuki', macaque: 'w_macaque', monkey: 'w_macaque', crow: 'w_crow', porter: 'w_porter', gardener: 'w_gardener', cutter: 'w_cutter', boar: 'w_boar', bull: 'w_boar', kappa: 'w_kappa', frog: 'w_kappa', koi: 'w_koi' };
+const LANDS = [[/barrel/, 'l_barrel'], [/splat/, 'l_splat'], [/swoop|swing/, 'l_swoop'], [/ladder/, 'l_ladder'], [/leaf|snow/, 'l_leaves'], [/cane/, 'l_cane'], [/boar|bull/, 'l_boar'], [/koi|stone_sink/, 'l_splash'], [/umbrella/, 'hit_cloth']];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const kindOf = d => String(d.kind ?? d.obstacle ?? d.power ?? d.type ?? d.name ?? '').toLowerCase();
 
 export function initAudio(bus, opts = {}) {
-  let ctx = opts.context || null, muted = false, ready = false, booting = null, warned = false, manifest = null;
+  let ctx = opts.context || null, muted = false, musicOn = true, ready = false, booting = null, warned = false, manifest = null;
+  let callBus, call = null, lastCall = '', lastConfirm = -9, lastMove = -9, hover = null, mode = 'title', graceAt = 0, woken = false;
   let out, master, music, duck, amb, ambDuck, sfxBus;
   const buf = {}, bytes = {}, played = {}, layer = {}, last = {}, lastAt = {};
-  const target = new Float64Array(MUSIC.length + BEDS.length).fill(-1);
+  const target = new Float64Array(MUSIC.length + BEDS.length + BOSS.length).fill(-1);
   const now = { x: 0, age: 25, speed: 8, streak: 0, route: 'corridor', season: 0 };
-  let tension = false, voices = 0, coinCombo = 0, lastCoin = -9, lastStep = -1, woodTurn = 0, slideSrc = null, graceSrc = null, hushed = false, paused = false;
+  let boss = '', loud, tension = false, voices = 0, coinCombo = 0, lastCoin = -9, lastStep = -1, woodTurn = 0, slideSrc = null, graceSrc = null, hushed = false, paused = false;
   const warn = e => { if (!warned) { warned = true; console.warn('audio unavailable:', e && e.message || e); } };
 
   // fetch (silently) straight away so the first key press is answered quickly
   const fetched = (async () => {
     manifest = await (await fetch(new URL('manifest.json', DIR))).json();
-    await Promise.all([...manifest.shots, ...Object.keys(manifest.loops)].map(async n => {
+    const get = async n => {
       const r = await fetch(new URL(n + '.ogg', DIR));
       if (!r.ok) throw new Error(n + '.ogg ' + r.status);
       bytes[n] = await r.arrayBuffer();
-    }));
+    };
+    const all = [...manifest.shots, ...Object.keys(manifest.loops)];
+    await Promise.all(MENU_FIRST.map(async n => { await get(n); if (!opts.context) buf[n] = await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(bytes[n].slice(0)); }));
+    await Promise.all(all.filter(n => !MENU_FIRST.includes(n)).map(get));
   })().catch(warn);
 
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
@@ -45,14 +62,16 @@ export function initAudio(bus, opts = {}) {
       curve[i] = a <= .6 ? v : Math.sign(v) * (.6 + .24 * Math.tanh((a - .6) / .24));
     }
     shaper.curve = curve; shaper.connect(out);
+    loud = gain(1, shaper);                            // PATHBREAKER only: past the limiter, still under the ceiling
     const trim = gain(0.766, shaper);                 // cancels the compressor's built-in make-up gain
     const lim = ctx.createDynamicsCompressor();
     lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20;
     lim.attack.value = .003; lim.release.value = .2; lim.connect(trim);
     master = gain(1, lim);
-    duck = gain(1, master); music = gain(1, duck);
+    duck = gain(1, master); music = gain(musicOn ? 1 : 0, duck);
     ambDuck = gain(1, master); amb = gain(1, ambDuck);
     sfxBus = gain(.85, master);
+    callBus = gain(1, lim);                            // past the pause dimming, still under the ceiling
   }
 
   function loopSource(name, dest, when) {
@@ -76,19 +95,21 @@ export function initAudio(bus, opts = {}) {
     if (opts.context || typeof OfflineAudioContext === 'undefined') return;
     buf.bell_deep = cast(3.6, 98); buf.bell_toll = cast(1.5, 131);
     const off = new OfflineAudioContext(2, 48000, 48000);
-    await Promise.all(Object.keys(bytes).map(async n => { buf[n] = await off.decodeAudioData(bytes[n].slice(0)); }));
+    await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await off.decodeAudioData(bytes[n].slice(0)); }));
   }).catch(warn);
 
   function boot() {
     if (booting) return booting;
     try {
       if (!ctx) ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      if (!opts.context && !woken) ctx.suspend();
       graph();
     } catch (e) { warn(e); return (booting = Promise.resolve()); }
     booting = unpacked.then(async () => {
       await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await ctx.decodeAudioData(bytes[n].slice(0)); }));
       const when = ctx.currentTime + (opts.context ? 0 : .1);
       for (const n of MUSIC) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
+      for (const n of BOSS_MUSIC) if (buf[n]) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
       for (const n of BEDS) { layer[n] = gain(0, amb); loopSource(n, layer[n], when); }
       ready = true; mix(true);
     }).catch(warn);
@@ -98,12 +119,17 @@ export function initAudio(bus, opts = {}) {
   function start() {
     if (opts.context) return boot();
     if (navigator.userActivation && navigator.userActivation.hasBeenActive) {
-      const p = boot(); if (ctx && ctx.state === 'suspended') ctx.resume(); return p;
+      woken = true; const p = boot(); if (ctx && ctx.state === 'suspended') ctx.resume(); return p;
     }
   }
   if (!opts.context && typeof window !== 'undefined') {
-    window.addEventListener('keydown', () => { boot(); if (ctx && ctx.state === 'suspended') ctx.resume(); }, true);
-    window.addEventListener('click', e => { if (e.isTrusted && e.target && e.target.closest && e.target.closest('button,[data-ui]')) play('ui'); });
+    unpacked.then(() => boot());
+    const wake = () => { woken = true; boot(); if (ctx && ctx.state === 'suspended') ctx.resume(); };
+    const item = e => e.target && e.target.closest && e.target.closest('button,[data-ui]');
+    window.addEventListener('keydown', e => { wake(); if (!e.repeat && mode === 'shrine' && /^(Enter|NumpadEnter|Space)$/.test(e.code)) confirm('shrine'); }, true);
+    window.addEventListener('pointerdown', wake, true); window.addEventListener('pointerup', wake, true);
+    window.addEventListener('click', e => { if (e.isTrusted && item(e)) confirm(); }, true);
+    window.addEventListener('pointerover', e => { const b = item(e); if (b !== hover) { hover = b; if (b && e.isTrusted && e.pointerType === 'mouse' && mode !== 'run') move(); } }, true);
   }
 
   // ---- layer mix from the state of the run (allocates nothing)
@@ -115,15 +141,17 @@ export function initAudio(bus, opts = {}) {
   function mix(instant) {
     const old = smooth(29, 60, now.age), young = 1 - old, rav = now.route === 'ravine' ? 1 : 0;
     const hi = 1 - .15 * old;                                  // the bed thins as he ages
+    const calm = boss ? .55 : 1;                               // the tune steps back for a boss
+    for (let i = 0; i < BOSS.length; i++) if (layer[BOSS_MUSIC[i]]) set(13 + i, BOSS_MUSIC[i], boss === BOSS[i] ? 1 : 0, boss ? .5 : .9, instant);
     set(0, 'm_c_base', (1 - rav) * hi, .8, instant);
-    set(1, 'm_c_mel', (1 - rav) * (.06 + .94 * young), 1.0, instant);
+    set(1, 'm_c_mel', calm * (1 - rav) * (.06 + .94 * young), 1.0, instant);
     set(2, 'm_r_base', rav * hi, .8, instant);
-    set(3, 'm_r_mel', rav * (.12 + .88 * young), 1.0, instant);
+    set(3, 'm_r_mel', calm * rav * (.12 + .88 * young), 1.0, instant);
     set(4, 'm_taiko', .14 + .86 * young, 1.0, instant);        // taiko intensity: an age read-out
     set(5, 'm_noh', smooth(30, 56, now.age), 1.2, instant);
     set(6, 'm_drive', smooth(9.2, 13.5, now.speed) * (1 - .55 * old), .6, instant);
     set(7, 'm_streak', clamp((now.streak - 1) / 3, 0, 1), now.streak > 1 ? .25 : .8, instant);
-    set(8, 'm_tension', tension ? 1 : 0, .35, instant);
+    set(8, 'm_tension', tension ? (boss ? .5 : 1) : 0, .35, instant);
     const s = SEASONS[now.season];
     set(9, 'a_birds', s[0] * (rav ? .7 : 1), 1.5, instant);
     set(10, 'a_bamboo', Math.max(s[1], rav * .9), 1.5, instant);
@@ -161,7 +189,58 @@ export function initAudio(bus, opts = {}) {
     hushed = false; stop(graceSrc && graceSrc.src, .25);
     if (graceSrc) ramp(graceSrc.g.gain, 0, .25);
     graceSrc = null;
-    ramp(music.gain, 1, .35); ramp(amb.gain, 1, .35);
+    ramp(music.gain, musicOn ? 1 : 0, .35); ramp(amb.gain, 1, .35);
+  }
+
+  // ---- recorded calls, drums and clappers
+  const clock = () => opts.context ? ctx.currentTime * 1000 : performance.now();
+  const db = v => 10 ** (v / 20), elder = () => smooth(29, 65, now.age);
+  const live = () => ctx && callBus && (opts.context || ctx.state === 'running' || woken);
+  const pick = list => { let n; do n = list[Math.floor(Math.random() * list.length)]; while (list.length > 1 && n === lastCall); return n; };
+  function sound(name, dest, vol, rate, at, to, over) {        // to, over: glide to another rate in this many seconds
+    if (!buf[name]) return null;
+    const s = ctx.createBufferSource(); s.buffer = buf[name]; s.playbackRate.setValueAtTime(rate, at);
+    if (to) s.playbackRate.linearRampToValueAtTime(to, at + over);
+    const g = gain(vol, dest); s.connect(g); s.onended = () => g.disconnect(); s.start(at);
+    played[name] = (played[name] || 0) + 1;
+    return s;
+  }
+  function hush(tau = .02) {                                     // fade the running call and anything it still had to come
+    if (!call) return;
+    const c = call; call = null; ramp(c.g.gain, 0, tau);
+    for (const s of c.src) try { s.stop(ctx.currentTime + tau * 6); } catch {}
+  }
+  // parts: [take or list of takes, seconds after now, rate, volume, glide to]. Drums belong to the call, so they stop with it.
+  function shout(kind, parts, vol = 1, dipTo = .4) {
+    if (!live()) return null;
+    const t = ctx.currentTime;
+    if (call && call.end > t && call.rank > RANK[kind]) return null;
+    hush();
+    const g = gain(vol, callBus), c = call = { kind, rank: RANK[kind], g, src: [], end: t };
+    for (const [take, at, rate = 1, v = 1, to] of parts) {
+      const name = Array.isArray(take) ? pick(take) : take; if (!buf[name]) continue;
+      const voice = name[0] === 'c', low = voice ? 1 - .2 * elder() : 1, len = buf[name].duration / (rate * low);
+      if (voice) lastCall = name;
+      const s = sound(name, g, v, rate * low, t + at, to && to * low, len); if (!s) continue;
+      c.src.push(s); if (voice) c.end = Math.max(c.end, t + at + len);
+    }
+    if (c.end > t && dipTo < 1) dip(duck, dipTo, c.end - t - .4 > .2 ? c.end - t - .4 : .2, .35, .02);
+    return c;
+  }
+  const drum = (list, vol, rate = 1, at = 0) => live() && sound(pick(list), callBus, vol, rate, ctx.currentTime + at);
+  const placeOf = p => PLACES[p || (mode === 'title' ? 'title' : mode === 'shrine' ? 'shrine' : '')] || 'menu';
+  let turn = 0;
+  function move(dir = 0, place) {
+    if (!live()) return; const t = clock(); if (t - lastMove < 25) return; lastMove = t;
+    turn = (turn + 1 + Math.floor(Math.random() * (TAPS.length - 1))) % TAPS.length;      // never the same take twice running
+    sound(TAPS[turn], callBus, .8 * db(MENU_DB[placeOf(place)]), dir < 0 ? 1.07 : dir > 0 ? .95 : 1, ctx.currentTime);
+  }
+  function confirm(place) {
+    const t = clock(); if (t - lastConfirm < 120) return; lastConfirm = t;      // a click and its own menu action are one press
+    if (!live()) return;
+    const v = db(MENU_DB[placeOf(place)]), take = pick(LONGS), low = 1 - .2 * elder();
+    const c = shout('confirm', [[take, 0], [TAPS[0], (manifest?.calls.drop[take] || 2) / low, .8, 1]], v, .55);
+    if (c) c.from = mode; else drum(TAPS, .8 * v);
   }
 
   const vary = w => 1 - w / 2 + Math.random() * w;
@@ -178,7 +257,7 @@ export function initAudio(bus, opts = {}) {
     fall(d) { play('lane', .8, .65, 0, d.x); },                  // fast fall
     slip(d) { play('hit_splash', .4, 1.25 * vary(.1), 0, d.x); }, // soy: a wobble, never a death
     smash(d) { play((woodTurn ^= 1) ? 'hit_wood1' : 'hit_wood2', .75, 1.12, 0, d.x); },
-    shieldBreak() { play('shield_break', .9); },
+    shieldBreak() { play('shield_break', .9); drum(CRACKS, .8); shout('shield', [[SHORTS, .04, 1.08]]); },
     drop() { play('hit_splash', .55, .8, .55); play('land', .9, .85, .5); },
     climb(d) { play('jump', .9, .8, 0, d.x); },
     coin(d) {
@@ -192,11 +271,12 @@ export function initAudio(bus, opts = {}) {
       const n = /cat|lucky_cat/.test(k) ? 'lucky_cat' : /magnet/.test(k) ? 'pow_magnet' : /shield/.test(k) ? 'pow_shield' : /dash/.test(k) ? 'pow_dash' :
         /slow/.test(k) ? 'pow_slow' : /multi|coin/.test(k) ? 'pow_multi' : /purge/.test(k) ? 'pow_purge' : 'pow_fortune';
       play(n, .9);
-      if (n === 'pow_purge' || n === 'lucky_cat') dip(duck, .55, .7);
+      const up = POWER_LIFT[n === 'lucky_cat' ? 'cat' : n.slice(4)];
+      drum(BIGS, .75, 1.25 * up); shout('power', [[SHORTS, .03, up, 1, up * 1.16]]);
     },
     powerEnd(d) { play(/shield/.test(kindOf(d)) ? 'shield_break' : 'power_end', .75); },
-    near(d) { play('near', .8, 1 + .05 * Math.min(now.streak, 5), 0, d.x); },
-    streak() { play('streak', .85); },
+    near(d) { play('near', .8, 1 + .05 * Math.min(now.streak, 5), 0, d.x); drum(CRACKS, .28, 1.1); },
+    streak() { play('streak', .85); if (Math.random() > .6 * elder()) shout('streak', [[SHORTS, 0, 1.12, .75]], 1, .6); },
     hit(d) {
       const k = kindOf(d);
       if (slideSrc) { stop(slideSrc); slideSrc = null; }
@@ -205,46 +285,82 @@ export function initAudio(bus, opts = {}) {
       else if (WOOD.test(k)) play((woodTurn ^= 1) ? 'hit_wood1' : 'hit_wood2', .9, vary(.08), 0, d.x);
       else if (METAL.test(k)) play('hit_metal', .85, vary(.08), 0, d.x);
       else play('hit_wood1', .9, vary(.08), 0, d.x);
-      // the frozen moment: everything else falls away, clapper, clapper, drum
-      play('death', 1, 1, .05);
-      dip(duck, 0, .55, .45, .008); dip(ambDuck, .1, .55, .45, .008);
+      // the frozen moment: everything else falls away
+      if (d.end) {                                               // the last pose: clappers roll into one crack, a long falling call, then nothing
+        const at = manifest.calls.crack;
+        const c = shout('end', [['ts_roll', 0], ['tk_big1', at, .8, 1.1], [LONGS, at + .08, 1, 1, .72]], .8, 1);
+        graceAt = c ? c.end - .5 : 0;
+        const t = ctx.currentTime; duck.gain.cancelScheduledValues(t); ramp(duck.gain, 0, .02, t); ramp(duck.gain, 1, .3, t + 5);
+        dip(ambDuck, .08, 3.4, .8, .02);
+      } else {
+        drum(CRACKS, 1); drum(BIGS, 1, .9, .03);
+        shout('hit', [[SHORTS, .05, 1.04]], 1.05);
+        dip(duck, 0, .55, .45, .008); dip(ambDuck, .1, .55, .45, .008);
+      }
     },
     age() { play('age', .7, 1, .95); },
-    stage() { play('stage', .85, 1, 1.3); },
-    gauntletStart() { tension = true; play('g_start', .85); },
-    gauntletClear() { tension = false; play('g_clear', .9); dip(duck, .45, 1.1); },
-    gauntletFail() { tension = false; play('g_fail', .85, 1, .5); },
+    stage() { play('stage', .6, 1, 1.3); shout('stage', [['tk_big1', 1.25, .75, 1.1], [LONGS, 1.3, .82]], .78, .45); },
+    gauntletStart() { tension = true; play('g_start', .85); shout('gStart', [['c_short3', .1, 1.05], [BIGS, .62, 1], ['c_short2', .8, .85]], 1, .55); },
+    gauntletClear() { tension = false; play('g_clear', .8); drum(BIGS, .9); shout('gClear', [['c_group', .02]]); },
+    gauntletFail() { tension = false; boss = ''; play('g_fail', .85, 1, .5); },
     shrine(d) { play('shrine', .85, 1, 0, d.x); dip(duck, .5, 1.6, .8); },
     learn() { play('learn', .85); dip(duck, .5, 1.0); },
-    meterFull() { play('meter_full', .5); play('bell_deep', 1); dip(duck, .6, .5, .6); },
+    meterFull() { play('meter_full', .5); play('bell_deep', 1); shout('meter', [['c_short2', .15, .9, .8], ['c_short4', .75, 1, .9], ['c_short3', 1.3, 1.12, 1]], 1, .5); },
     bellToll(d) { play('bell_toll', .13 + .2 * d.power, .98 + .1 * d.power, 0, undefined, true); },   // low, under the music, a little nearer the longer it waits
-    bellBurst() { play('bell_deep', .7, 1.35); play('hit_metal', .9, .62); play('shield_break', .6, .8); },
-    eventWait() { play('ui', .6, .7); },
+    bellBurst() {                                                // the loudest moment in the game: the music stops dead for it
+      if (buf.path_blow) sound('path_blow', loud, 1.15, 1, ctx.currentTime);
+      play('bell_deep', .7, 1.35); play('shield_break', .6, .8); drum(CRACKS, .9);
+      shout('path', [['c_group', .1, 1.04], ['tk_big2', manifest.calls.drop.c_long1, .75, 1.2]], 1.5, 1);
+      dip(duck, 0, .7, .5, .008); dip(ambDuck, .1, .7, .5, .008);
+    },
+    // background characters
+    actorWind(d) { play(WARN[d.who] || 'w_porter', .8, vary(.08), 0, d.x); },
+    actorLand(d) { const k = kindOf(d), hit = LANDS.find(l => l[0].test(k)); play(hit ? hit[1] : 'l_barrel', .7, vary(.1), 0, d.x); },
+    // bosses
+    bossStart(d) { boss = String(d.id || ''); },
+    bossWind(d) { play('b_wind_' + (BOSS.includes(d.id) ? d.id : boss), .9, vary(.05), 0, d.x); },
+    bossStrike(d) { play('b_strike_' + (BOSS.includes(d.id) ? d.id : boss), .95, vary(.06), 0, d.x); },
+    bossHurt(d) { play('b_strike_' + (BOSS.includes(d.id) ? d.id : boss), 1, .75); drum(BIGS, .8, .85); },
+    bossFinish(d) { boss = ''; play(d.clean ? 'b_finish_clean' : 'b_finish', .9); dip(duck, .5, 1.2, .8); },
+    // breakable parts: the tower keeps its own sounds, the boss has bossHurt
+    partStart(d) {
+      if (d.id === 'cedar') { play('cedar_crack', 1); dip(duck, .5, 1.8, .8); }
+      else if (d.id === 'wheel') { play('wheel_break', 1); dip(duck, .5, .8, .6); }
+    },
+    partHit(d) {
+      if (d.id === 'cedar') { play('cedar_fall', 1); dip(duck, .3, 1.2, 1); }
+      else if (d.id === 'wheel') { play('l_barrel', 1, .55); play('wheel_roll', .95); dip(duck, .55, 2.4, .8); }
+    },
+    food(d) { const k = kindOf(d); play(/tuna/.test(k) ? 'food_tuna' : 'food', .8, /maki/.test(k) ? 1.12 : /tempura/.test(k) ? 1.26 : 1, 0, d.x); },
+    bento() { play('bento', .95, 1, .12); dip(duck, .5, 1, .6); },
+    eventWait() { play('near', .5, .7); },
     crash() { play('hit_wood1', 1, .5); play('hit_wood2', .8, .62, .07); }, // the weight of it, exactly when it lands on the path
     towerFall() { play('tower_fall', 1); dip(duck, .35, 3.2, 1.0, .2); },
     gate(d) {
       const boss = d.boss || /boss/.test(kindOf(d));
-      play(boss ? 'gate_boss' : 'gate', .9); dip(duck, boss ? .4 : .65, boss ? 2.2 : 1.2, .8, .1);
+      play(boss ? 'gate_boss' : 'gate', .9); if (!boss) return dip(duck, .65, 1.2, .8, .1);
+      drum(BIGS, 1.1, .8); shout('gate', [[LONGS, .05, .92], ['tk_big2', 1.9, .85]], .9, .35);
     },
     grace() {
       if (hushed) return;
-      hushed = true; tension = false;
+      hushed = true; tension = false; boss = '';
       ramp(music.gain, 0, .3); ramp(amb.gain, .45, .8);
       if (!buf.grace) return;
       const src = ctx.createBufferSource(); src.buffer = buf.grace;
-      const g = gain(1, master); src.connect(g); src.start(ctx.currentTime + .35);
+      const g = gain(1, master); src.connect(g); src.start(Math.max(ctx.currentTime + .35, graceAt)); graceAt = 0;     // the flute waits for the last call
       graceSrc = { src, g }; played.grace = (played.grace || 0) + 1;
     },
     summary() { play('summary', .8); },
-    restart() { tension = false; now.streak = 0; endGrace(); play('restart', .85); },
-    ui() { play('ui', .8); },
-    menu() { play('ui', .8); },
-    confirm() { play('ui_confirm', .8); },
+    restart() { tension = false; boss = ''; now.streak = 0; endGrace(); play('restart', .85); },
   };
   for (const type in on) bus.addEventListener(type, e => {
     if (!ready || (!opts.context && ctx.state !== 'running')) return;
     try { on[type](e.detail || {}); } catch (err) { warn(err); }
   });
+
+  // menu sounds answer the very first press, so they do not wait for the music to be ready
+  bus.addEventListener('menuMove', e => move((e.detail || {}).dir, (e.detail || {}).place));
+  bus.addEventListener('menuConfirm', e => confirm((e.detail || {}).place));
 
   function update(dt, state) {
     if (!state) return;
@@ -254,8 +370,13 @@ export function initAudio(bus, opts = {}) {
     if (typeof k === 'string') k = SEASON_NAMES[k.toLowerCase()];
     if (typeof k !== 'number' || !isFinite(k)) k = now.age < 35 ? 0 : now.age < 55 ? 2 : 3;
     now.season = clamp(Math.round(k), 0, 3);
+    const m = state.mode, was = mode; if (m !== undefined) mode = m;
+    if (was === 'pause' && (m === 'run' || m === 'grace' || m === 'shrine')) {      // carrying on from pause is as loud as starting
+      if (clock() - lastConfirm > 300) confirm('resume');
+      else if (call && call.kind === 'confirm' && call.from === 'pause') ramp(call.g.gain, db(MENU_DB.start), .01);
+    }
+    if (state.boss !== undefined) boss = state.boss && !state.boss.done ? String(state.boss.id) : '';
     if (!ready) return;
-    const m = state.mode;
     if (hushed && m !== undefined && m !== 'grace' && m !== 'summary') endGrace();   // left for the title without a restart
     const p = m === 'pause';
     if (p !== paused) { paused = p; ramp(master.gain, p ? .35 : 1, .12); }
@@ -264,8 +385,9 @@ export function initAudio(bus, opts = {}) {
 
   return {
     start, update,
+    setMusic(b) { musicOn = !!b; if (music) ramp(music.gain, musicOn && !hushed ? 1 : 0, .1); },   // not under the lone flute
     setMuted(b) { muted = !!b; if (out) ramp(out.gain, muted ? 0 : 1, .02); },
-    click(confirm) { play(confirm ? 'ui_confirm' : 'ui', .8); },
-    unpacked, debug: { get ctx() { return ctx; }, get ready() { return ready; }, get master() { return master; }, buf, played, target },
+    click(yes, place, dir) { if (yes) confirm(place); else move(dir, place); },
+    unpacked, debug: { get ctx() { return ctx; }, get ready() { return ready; }, get call() { return call; }, get callBus() { return callBus; }, get master() { return master; }, buf, played, target },
   };
 }

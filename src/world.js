@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { buildSets } from './alive/bossets.js';
 
 const TILE = 24, TAU = Math.PI * 2, DROP = 4.5, CLIMB = 2;      // the ravine lies 4.5 m lower; its far end steps up 2 m
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
@@ -11,7 +12,9 @@ const url = n => new URL(`../assets/world/${n}`, import.meta.url).href;
 const TILES = ['tile_steps_a', 'tile_steps_b', 'tile_steps_c', 'tile_ravine_a', 'tile_ravine_b'];
 const SCENERY = [...TILES, 'torii_a', 'lantern_stone', 'tree_blossom', 'tree_maple', 'bank_l', 'bank_r', 'wall_stone', 'rocks_moss', 'bamboo_clump'];
 const LOW = ['crate_fish', 'barrel_roll', 'basket_bamboo', 'pan_hot', 'board_knives', 'beam_noren', 'pole_bamboo', 'cart_noodle', 'lantern_fallen'];
-const THINGS = [...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'puddle_soy_old', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small'];
+const THINGS = [...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'puddle_soy_old', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small', 'barrel_sake', 'splat_fruit', 'splat_fruit_old', 'fruit_persimmon', 'fruit_snowball', 'prop_ladder', 'prop_branch',
+  'sourced/steam_vent', 'sourced/bunting', 'sourced/fish_rack', 'sourced/maki_belt', 'sourced/bowls_topple', 'sourced/branch_fallen', 'sourced/teapot_pour', 'sourced/leaf_heap', 'sourced/snow_slump', 'sourced/umbrella_roll', 'sourced/cane_high', 'sourced/cane_low', 'sourced/splat_cucumber', 'sourced/stone_sink',
+  ...['food_nigiri', 'food_maki', 'food_tempura', 'food_tuna', 'food_wasabi', 'token_sake', 'food_blossom', 'barrel_giant', 'drop_ladle', 'drop_steam', 'drop_noodles', 'pot_lid', 'pot_slam'].map(k => 'sourced/' + k)];
 const isRavine = k => k.charCodeAt(5) === 114;                    // tile_r...
 const BX = [5.35, 5.6, 7.4, 9, 12, 16, 21, 27, 34], BY = [-.03, 0, .14, .55, 1.9, 3.5, 5.2, 7.4, 9.6];
 const bankY = x => { x = Math.abs(x); if (x <= BX[0]) return 0; for (let i = 1; i < BX.length; i++) if (x < BX[i]) return lerp(BY[i - 1], BY[i], (x - BX[i - 1]) / (BX[i] - BX[i - 1])); return 9.6; };
@@ -124,6 +127,9 @@ class Kind {                                                      // one kind of
     d.set(src, o); for (let i = 0; i < k; i++, o += 16) { d[o + 14] -= dz; d[o + 13] = d[o + 13] * sy + dy; const g = (left !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.a && d[o + 14] > HOLE.b || left2 !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.c && d[o + 14] > HOLE.d) ? sc * Math.min(left, left2) : sc; if (g !== 1) for (let j = 0; j < 11; j++) d[o + j] *= g; }
     this.n += k;
   }
+  one(x, y, s, sc = 1, sy = sc, flip = 1) {                            // one upright piece, placed this frame (platforms)
+    if (this.n >= this.cap) return; const d = this.a.array, o = this.n++ * 16; d.fill(0, o, o + 16); d[o] = sc * flip; d[o + 5] = sy; d[o + 10] = sc * flip; d[o + 12] = x; d[o + 13] = y; d[o + 14] = -s; d[o + 15] = 1; this.h = (this.h * 31 + x * 3.7 + y * 911.7 + s * 7.13 + sy * 17.7 + flip) % 1e9;
+  }
   done() { const v = this.n > 0; for (const i of this.im) { i.count = this.n; i.visible = v; } if (v && (this.h !== this.was || this.n !== this.wasN)) { this.was = this.h; this.wasN = this.n; this.a.clearUpdateRanges(); this.a.addUpdateRange(0, this.n * 16); this.a.needsUpdate = true; } }
 }
 const HOLE = { a: 0, b: 0, c: 0, d: 0 }, M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SV = new THREE.Vector3();
@@ -135,7 +141,7 @@ class Layout {                                                    // what stands
 const sides = [-1, 1];
 // open: '' | 'in' | 'mid' | 'out' = the right side lies low there, so the side camera can see in (see bank_r_in and friends)
 function banks(L, R, hs, open) { for (const sd of sides) { if (open && sd > 0) { L.put('bank_r_' + open, 0, 0, 0, 0, 1, hs); continue; } const own = R() < .5, n = (sd < 0) === own ? 'bank_l' : 'bank_r', flip = (n === 'bank_l') !== (sd < 0); L.put(n, 0, 0, flip ? TILE : 0, flip ? Math.PI : 0, 1, hs); } }
-const lowAt = (open, s) => !open ? 1 : open === 'mid' ? .05 : lerp(.05, 1, ss(2, 20, open === 'in' ? TILE - s : s)); // how much of the bank's height is left
+const lowAt = (open, s) => !open ? 1 : open === 'mid' ? .05 : lerp(.05, 1, ss(13, 23.5, open === 'in' ? TILE - s : s)); // how much of the bank's height is left
 function openSide(L, R, open, hs, ravine) {                       // the right side of a side-view tile: meadow, stones and ferns under 0.8 m; the wood goes on behind the camera
   const y = (x, s) => bankY(x) * hs * lowAt(open, s);
   for (let k = 0; k < 5; k++) { const x = 24.5 + R() * 6, s = 2 + k * 4.6 + R() * 3; L.put(ravine ? 'bamboo_clump_far' : R() < .6 ? 'tree_blossom_far' : 'tree_maple_far', x, y(x, s) - .4, s, R() * TAU, ravine ? 1.4 : 1.35 + R() * .4); }
@@ -145,7 +151,7 @@ function openSide(L, R, open, hs, ravine) {                       // the right s
 }
 function corridorLayout(seed, shrine, open = '') {
   const R = rng(seed * 7717 + 13), L = new Layout(); banks(L, R, 1, open);
-  L.put('torii_a', 0, 0, 6); L.put('torii_a', 0, 0, 18);
+  if (!open) { L.put('torii_a', 0, 0, 6); L.put('torii_a', 0, 0, 18); } // side stretches have no path gates: he climbs there
   if (open) {                                                      // the far side seen square on: a second wood higher up and a line of lanterns climbing through it
     openSide(L, R, open, 1, false);
     for (let k = 0; k < 5; k++) { const x = 23 + R() * 9; L.put(R() < .6 ? 'tree_blossom_far' : 'tree_maple_far', -x, bankY(x) - .5, 1 + k * 4.8 + R() * 3, R() * TAU, 1.5 + R() * .5); }
@@ -154,13 +160,13 @@ function corridorLayout(seed, shrine, open = '') {
   }
   for (const sd of sides) {
     if (open && sd > 0) continue; const wall = R() < .42, by = x => bankY(x);
-    for (const s of [3, 9, 15, 21]) if (!(shrine && sd > 0 && s > 6 && s < 18)) L.put('lantern_stone', sd * (6.12 + R() * .08), -.01, s, (R() - .5) * .22 + (R() < .5 ? Math.PI / 2 : 0), 1.08 + R() * .12);
-    if (wall) for (let k = 0; k < 4; k++) L.put('wall_stone', sd * 8.3, .02, 3 + k * 6, sd * -Math.PI / 2 + (R() < .5 ? 0 : 0), 1, .85 + R() * .2);
-    for (const s of [3.5 + R() * 2, 12 + (R() - .5) * 2, 19.5 + R() * 2]) { const x = 9.4 + R() * 1.5; if (shrine && sd > 0 && s > 7 && s < 17) continue; L.put(R() < .62 ? 'tree_blossom' : 'tree_maple', sd * x, by(x) - .1, s, (sd > 0 ? Math.PI : 0) + (R() - .5) * 1.1, 1.18 + R() * .28, 1.22 + R() * .34); }
+    for (const s of [3, 9, 15, 21]) if (!(shrine && sd > 0 && s > 6 && s < 18)) L.put('lantern_stone', sd * (open ? 7.7 : 6.12 + R() * .08), open ? by(7.7) - .06 : -.01, s, (R() - .5) * .22 + (R() < .5 ? Math.PI / 2 : 0), 1.08 + R() * .12);
+    if (wall && !open) for (let k = 0; k < 4; k++) L.put('wall_stone', sd * 8.3, .02, 3 + k * 6, sd * -Math.PI / 2 + (R() < .5 ? 0 : 0), 1, .85 + R() * .2);
+    for (const s of [3.5 + R() * 2, 12 + (R() - .5) * 2, 19.5 + R() * 2]) { const x = (open ? 12.2 : 9.4) + R() * 1.5; if (shrine && sd > 0 && s > 7 && s < 17) continue; L.put(R() < .62 ? 'tree_blossom' : 'tree_maple', sd * x, by(x) - .1, s, (sd > 0 ? Math.PI : 0) + (R() - .5) * 1.1, 1.18 + R() * .28, 1.22 + R() * .34); }
     for (let k = 0; k < 4; k++) { const x = 14.5 + R() * 13; L.put(R() < .6 ? 'tree_blossom_far' : 'tree_maple_far', sd * x, by(x) - .4, 2 + k * 6 + R() * 4, R() * TAU, 1.35 + R() * .5, 1.35 + R() * .6); }
-    for (let k = 0; k < 7; k++) { const x = 7 + R() * R() * 9; if (wall && x < 9.2) continue; L.put('rock_' + (R() * 8 | 0), sd * x, by(x) - .05, R() * TILE, R() * TAU, .5 + R() * 1.3); }
-    for (let k = 0; k < 10; k++) { const x = 6.7 + R() * 2.4; if (wall && x > 7.8) continue; L.put(R() < .55 ? 'hosta' : 'fern', sd * x, by(x), R() * TILE, R() * TAU, .7 + R() * .8); }
-    for (let k = 0; k < 170; k++) { const x = 5.5 + R() * R() * 4.2; if (wall && x > 7.9) continue; L.put('grass', sd * x, by(x) - .02, R() * TILE, R() * TAU, .7 + R() * .8); }
+    for (let k = 0; k < 7; k++) { const x = (open ? 7.6 : 7) + R() * R() * 9; if (wall && !open && x < 9.2) continue; L.put('rock_' + (R() * 8 | 0), sd * x, by(x) - .05, R() * TILE, R() * TAU, .5 + R() * 1.3); }
+    for (let k = 0; k < 10; k++) { const x = (open ? 7.2 : 6.7) + R() * 2.4; if (wall && !open && x > 7.8) continue; L.put(R() < .55 ? 'hosta' : 'fern', sd * x, by(x), R() * TILE, R() * TAU, .7 + R() * .8); }
+    for (let k = 0; k < 170; k++) { const x = 5.5 + R() * R() * 4.2; if (wall && !open && x > 7.9) continue; L.put('grass', sd * x, by(x) - .02, R() * TILE, R() * TAU, .7 + R() * .8); }
   }
   return L.done();
 }
@@ -168,8 +174,8 @@ function ravineLayout(seed, open = '') {
   const R = rng(seed * 9151 + 5), L = new Layout(), hs = 1.75, by = x => bankY(x) * hs; banks(L, R, hs, open); if (open) { openSide(L, R, open, hs, true); for (let k = 0; k < 7; k++) { const x = 21 + R() * 10; L.put(k % 2 ? 'tree_maple_far' : 'bamboo_clump_far', -x, by(x) - .6, 1 + k * 3.3 + R() * 2, R() * TAU, k % 2 ? 1.5 : 1.3); } }
   for (const sd of sides) {
     if (open && sd > 0) continue;
-    for (let k = 0; k < 12; k++) { const x = 7.3 + (k % 3) * 2.5 + R() * 1.6; L.put('bamboo_clump', sd * x, by(x) - .25, (k + R() * .8) * 2, R() * TAU, .9 + R() * .3, .85 + R() * .4); }
-    for (let k = 0; k < 9; k++) { const x = 5.75 + R() * R() * 3.5, sc = 1.1 + R() * 1.5; L.put('rock_' + (R() * 8 | 0), sd * (x + sc * .32), by(x) - .22, R() * TILE, R() * TAU, sc, sc * (.7 + R() * .6)); }
+    for (let k = 0; k < 12; k++) { const x = (open ? 8.4 : 7.3) + (k % 3) * 2.5 + R() * 1.6; L.put('bamboo_clump', sd * x, by(x) - .25, (k + R() * .8) * 2, R() * TAU, .9 + R() * .3, .85 + R() * .4); }
+    for (let k = 0; k < 9; k++) { const x = (open ? 7 : 5.75) + R() * R() * 3.5, sc = 1.1 + R() * 1.5; L.put('rock_' + (R() * 8 | 0), sd * (x + sc * .32), by(x) - .22, R() * TILE, R() * TAU, sc, sc * (.7 + R() * .6)); }
     for (let k = 0; k < 8; k++) { const x = 10 + R() * 5; L.put('rock_' + (R() * 4 | 0), sd * x, by(x) - .4, R() * TILE, R() * TAU, 2 + R() * 2.2); }
     for (let k = 0; k < 14; k++) { const x = 6.2 + R() * 3; L.put(R() < .35 ? 'hosta' : 'fern', sd * x, by(x), R() * TILE, R() * TAU, .8 + R() * .9); }
     for (let k = 0; k < 90; k++) { const x = 5.6 + R() * 3; L.put('grass', sd * x, by(x) - .02, R() * TILE, R() * TAU, .8 + R() * .8); }
@@ -190,7 +196,7 @@ function skyLight(renderer, scene, L) {
 
 export async function buildWorld(scene, q = 'high') {
   const group = new THREE.Group(); group.name = 'world'; scene.add(group); const renderer = scene.userData.renderer, load = new GLTFLoader(), tl = new THREE.TextureLoader();
-  const get = n => load.loadAsync(url(n + '.glb')).then(g => g, () => null), src = {}, missing = [];
+  const get = n => load.loadAsync(url(n + '.glb')).then(g => g, () => null), src = {}, missing = [], platforms = Promise.all([get('platforms_corridor'), get('platforms_ravine')]), breaks = Promise.all([get('cedar_event'), get('wheel_event')]);
   const [scatter, leafTex, detail, moss, skyMap, ...all] = await Promise.all([tl.loadAsync(url('scatter.webp')), tl.loadAsync(url('foliage.webp')), tl.loadAsync(url('path_detail.webp')), tl.loadAsync(url('moss_detail.webp')), tl.loadAsync(url('sky_seen.png')), get('tower_event'), ...[...SCENERY, ...THINGS].map(get)]);
   const tower = all.shift(); [...SCENERY, ...THINGS].forEach((n, i) => { if (all[i]) src[n] = all[i]; else missing.push(n); });
   if (missing.length) console.warn('[world] not built yet, left out or plain shapes used: ' + missing.join(', '));
@@ -219,25 +225,69 @@ export async function buildWorld(scene, q = 'high') {
   const OPEN = ['in', 'mid', 'out'], corridorSide = OPEN.map(o => [1, 2, 3, 4].map(i => corridorLayout(i + 20, false, o))), ravineSide = OPEN.map(o => [1, 2, 3].map(i => ravineLayout(i + 20, o)));
   const exitWall = new Layout(); for (const x of [-6, 0, 6]) exitWall.put('wall_stone', x, -CLIMB - .25, .05, 0, 1.02, 1.62); for (let i = 0; i < 10; i++) { const x = (i < 5 ? -1 : 1) * (6 + (i % 5) * 1.5); exitWall.put('rock_' + i % 8, x, -CLIMB - .4, -.2, i, 2, 2.6); } exitWall.put('cut_edge', 0, 0, 0); for (const sd of sides) for (let k = 0; k < 9; k++) { const x = 8.5 + k * 2.6; exitWall.put('rock_' + (k * 3 + (sd > 0 ? 1 : 0)) % 8, sd * x, bankY(x) - 2.4, -.5, k * 2, 3.2, 2.6 + k % 3 * .6); } exitWall.done();
 
+  // ---- the side view's storeys: each span from the sim is built from modules, legs and end posts every frame ----
+  const plat = {}, platList = []; { const [pc, pr] = await platforms; if (pc) src.platforms_corridor = pc; if (pr) src.platforms_ravine = pr;
+    for (const f of ['platforms_corridor', 'platforms_ravine']) { const names = new Set(); src[f]?.scene.traverse(m => { if (/^plat_/.test(m.name)) names.add(m.name.replace(/_(edge|light)(_\d+)?$/, '')); }); for (const n of names) { const k = new Kind(group, n, parts(f, m => m === n || m === n + '_edge' || m === n + '_light'), n === 'plat_crumble' ? 90 : 48, true); plat[n] = k; platList.push(k); } } }
+  const put = (k, x, y, s, sc, sy, flip) => plat[k]?.one(x, y, s, sc, sy, flip), hasPlat = !!(plat.plat_scaffold && plat.plat_bamboo);
+  const LEN = { plat_scaffold: 4, plat_plank: 4, plat_crates: 2, plat_terrace: 4, plat_roof: 8, plat_stall: 6, plat_bridge: 8, plat_lift: 2.4, plat_crumble: 4, plat_awning: 3, plat_drum: 1.6, plat_canopy: 8, plat_bamboo: 4, plat_ledge: 5, plat_bucket: 1.6, plat_lily: 2.2 };
+  const BUCKET = [[-1.05, .3], [.25, 3.6]]; // its two ropes, and the two frames of its hoist
+  { // the pole the bucket runs along, tied under the arms of both frames, and the block each rope hangs from
+    const wood = [.17, .10, .05], cord = [.55, .38, .17], iron = [.05, .045, .04], stuff = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 }), { fall: 0 });
+    const join = list => { const P = [], N = [], C = [], I = []; for (const [g, c] of list) { const b = P.length / 3, a = g.attributes.position; for (let i = 0; i < a.count; i++) { P.push(a.getX(i), a.getY(i), a.getZ(i)); N.push(g.attributes.normal.getX(i), g.attributes.normal.getY(i), g.attributes.normal.getZ(i)); const k = .85 + .3 * ((i * 37 % 11) / 11); C.push(c[0] * k, c[1] * k, c[2] * k); } for (const i of g.index.array) I.push(b + i); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; };
+    const pole = (r, len, s, y = 0) => new THREE.CylinderGeometry(r, r, len, 12).rotateX(Math.PI / 2).translate(-.45, y, -s), RUN = LEN.plat_bucket * 4, beam = [[pole(.10, RUN * .75 + 2.1, RUN * .375 + .8), wood]];
+    for (const e of BUCKET) for (const o of [-.16, -.08, 0, .08, .16]) beam.push([pole(.125, .07, e[1] + 1.2 + o), cord]);
+    const block = [[pole(.15, .20, 1.2), iron], [new THREE.CylinderGeometry(.045, .06, .34, 10).translate(-.45, -.24, -1.2), cord]];
+    for (const [n, g, cap] of [['plat_hoist_pole', join(beam), 8], ['plat_hoist_block', join(block), 16]]) { const k = new Kind(group, n, [{ geometry: g, material: stuff }], cap, true); plat[n] = k; platList.push(k); }
+  }
+  const spans = P => {
+    for (let i = 0; i < platList.length; i++) platList[i].n = platList[i].h = 0;
+    if (P) for (let q = 0; q < P.length; q++) {
+      const p = P[q], L = LEN[p.kind]; if (p.kind === 'plat_cedar') { const K = PART.cedar; if (K.obj && K.at !== p.s && !(part.on && part.id === 'cedar')) partAt(K, p.s, K.len); continue; } if (!L) continue; const n = Math.max(1, Math.round(p.len / L)), g = levelOf(Math.floor((p.s + .1) / TILE)), y = g + p.y, x = p.x, t = p.t ?? -1, two = p.y > 2.6, R = ((p.seed * 7919) % 97) / 97;
+      for (let k = 0; k < n; k++) {
+        const s = p.s + k * L; switch (p.kind) {
+          case 'plat_scaffold': put('plat_scaffold', x, y, s); put('plat_scaffold_leg', x, y, s); if (two) put('plat_scaffold_leg', x, y - 1.8, s); break;
+          case 'plat_bamboo': put('plat_bamboo', x, y, s); put('plat_bamboo_leg', x, y, s); if (two) put('plat_bamboo_leg', x, y - 1.8, s); break;
+          case 'plat_plank': put('plat_plank', x, y, s); put('plat_plank_leg', x, y, s + 2); if (two) put('plat_plank_leg', x, y - 1.8, s + 2); break;
+          case 'plat_bridge': put('plat_bridge', x, y, s); for (let e = k ? 1 : 0; e < 2; e++) { const a = s + e * 8 + (e && k === n - 1 ? -.22 : e ? 0 : .22); put('plat_plank_leg', x, y, a); if (two) put('plat_plank_leg', x, y - 1.8, a); } break;
+          case 'plat_canopy': put('plat_canopy', x, y, s); put('plat_canopy_trunk', x, y, s + 4); break;
+          case 'plat_crumble': {
+            for (let j = 0; j < 5; j++) { const d = .55 + j * .05 + (j * 37 % 5) * .03, f = t < 0 ? 0 : Math.max(0, t - d), sh = t > 0 && !f ? Math.sin(t * 70 + j * 2) * .018 * Math.min(1, t * 4) : 0, dy = f * f * 11; if (dy < p.y + .8) put('plat_crumble', x + sh * 1.5 + f * .5 * (j % 2 ? 1 : -1), y + sh - dy, s + j * .8 + sh, 1, 1); }
+            if (!k) put('plat_plank_leg', x, y - .06, s - .08); if (k === n - 1) put('plat_plank_leg', x, y - .06, s + 4.08); if (two) { if (!k) put('plat_plank_leg', x, y - 1.86, s - .08); if (k === n - 1) put('plat_plank_leg', x, y - 1.86, s + 4.08); } break; }
+          case 'plat_lift': put('plat_lift_frame', x, g, s); if (!k) { const d = p.ds || s, h = y + (p.up || 0); put('plat_lift', x, h, d); put('plat_lift_rope', x, h + 2.86, d, 1, Math.max(.05, g + 7 - h - 2.86)); } break; // one deck, carried along with him
+          case 'plat_bucket': if (!k) { const d = p.ds || s, h = y + (p.up || 0) - .05; put('plat_bucket', x, h + .05, d); for (const e of BUCKET) { put('plat_lift_rope', x, h, d + e[0], 1, g + 7 - h); put('plat_hoist_block', x, g + 6.97, d + e[0]); put('plat_lift_frame', x, g, s + e[1]); } put('plat_hoist_pole', x, g + 6.97, s); } break; // hangs on two ropes that run along a pole, held by two frames behind it
+          case 'plat_lily': put('plat_lily', x, y - (p.dip && p.y > .2 ? p.dip : 0), s); break;
+          case 'plat_awning': case 'plat_drum': { const b = t >= 0 && t < .9 ? Math.exp(-t * 5) * Math.cos(t * 26) : 0; put(p.kind, x, y - (p.kind === 'plat_drum' ? .04 : .14) * b, s); break; }
+          default: put(p.kind, x, y, s);
+        }
+      }
+      if ((p.kind === 'plat_scaffold' || p.kind === 'plat_plank' || p.kind === 'plat_bamboo' || p.kind === 'plat_bridge' || p.kind === 'plat_canopy') && p.len >= 4) { put('plat_post', x - 1.13, y, p.s + .3); put('plat_post', x - 1.13, y, p.s + p.len - .3); }
+    }
+    for (let i = 0; i < platList.length; i++) platList[i].done();
+  };
+
   // ---- sun and sky light ----
   const light = {}; for (const k of VEC) light[k] = k === 'dir' || k === 'glow' ? new THREE.Vector3() : new THREE.Color(); for (const k of NUM) light[k] = 0;
   const sun = new THREE.DirectionalLight(0xffffff, 4); sun.castShadow = true; sun.shadow.mapSize.setScalar(q === 'low' ? 1024 : 4096); Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 24, bottom: -12, near: 1, far: 90 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.5; scene.add(sun, sun.target);
   const relight = skyLight(renderer, scene, light), ownFog = scene.fog ? null : (scene.fog = new THREE.Fog(0xffd0a0, 20, 150)), ownBack = scene.background ? null : (scene.background = new THREE.Color());
   scene.userData.light = light;                                   // for the sky: sun direction and colours at this moment
-  let day = -9, lit = -9, seasonK = 0;
+  let day = -9, lit = -9, seasonK = 0, moodWas = 0, moodLit = 0, sets = null;
   const bright = () => { const n = U.uSnow.value; sun.intensity = light.si * (1 - .62 * n); scene.environmentIntensity = light.env * (1 - .42 * n * ss(.5, 1.2, light.hor.g + light.zen.g)); }; // snow throws back a lot of light
   const setTime = k => {
-    k = ((k % 4) + 4) % 4; if (k === day) return; day = k; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
-    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); light.dir.normalize(); light.glow.normalize();
+    k = ((k % 4) + 4) % 4; const mood = sets?.mood, mk = mood?.k || 0; if (k === day && mk === moodWas) return; day = k; moodWas = mk; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
+    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); if (mk > 0) { const w = mood.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], mk); else light[n] = lerp(light[n], w[n], mk); } light.dir.normalize(); light.glow.normalize();
     sun.color.copy(light.sun); bright(); U.uSunDir.value.copy(light.dir); U.uSunCol.value.copy(light.sun).multiplyScalar(light.si * .20); U.uLamp.value = light.lamp;
     if (ownFog && scene.fog === ownFog) { ownFog.color.copy(light.fog); ownFog.near = light.near; ownFog.far = light.far; } if (ownBack && scene.background === ownBack) ownBack.copy(light.fog);
     for (const g of glows) g.emissiveIntensity = g.userData.base * light.lamp * .5;
-    if (Math.abs(k - lit) > .06 || k % 1 === 0) { lit = k; relight(); }
+    if (Math.abs(k - lit) > .06 || (k % 1 === 0 && k !== lit) || Math.abs(mk - moodLit) > .16 || (mk !== moodLit && (mk === 0 || mk === mood.set.k))) { lit = k; moodLit = mk; relight(); }
   };
   const TINT = [[1.02, 1, .92], [.80, 1.02, .82], [1.35, .92, .55], [.8, .9, 1]], setSeason = k => {
     k = clamp(k, 0, 3); seasonK = k; const i = Math.min(2, Math.floor(k)), t = k - i; U.uSeason.value = k; U.uPetal.value = 1 - ss(.1, .9, k); U.uLeaf.value = ss(1.2, 1.95, k) * (1 - ss(2.3, 2.9, k)); U.uSnow.value = ss(2.2, 3, k); for (let c = 0; c < 3; c++) U.uTint.value['rgb'[c]] = lerp(TINT[i][c], TINT[i + 1][c], t); U.uShade.value = 1 - .55 * ss(2.3, 3, k); bright();
   };
   setTime(0); setSeason(0);
+
+  // ---- the three boss gauntlets: their own scenery, crowd, vapour and light (alive/bossets.js) ----
+  sets = buildSets({ src, kinds, add: kind, dress, glows, bankY, Layout, Kind, group, light, U, FAR, SMALL, levelOf: i => levelOf(i) }); kindList.push(...sets.mine);
 
   // ---- heights: each tile has a level; the whole world rides up or down past the chef when the path drops or climbs ----
   const RING = 32, lvIdx = new Int32Array(RING).fill(-1), lvY = new Float32Array(RING), lvRav = new Uint8Array(RING), order = [];
@@ -260,8 +310,8 @@ export async function buildWorld(scene, q = 'high') {
     for (let n = 0; n < kindList.length; n++) kindList[n].n = kindList[n].h = 0; drawn.s = st.s;
     for (let n = 0; n < order.length; n++) {
       const t = order[n], i = t.index, r = isRavine(t.kind), y = levelOf(i), h = Math.imul(i + 3, 0x9E3779B1) >>> 8; if ((i + 1) * TILE < st.s - 12 - 30 * (st.view?.k || 0)) continue;
-      const side = t.view === 'side', o = side ? n && order[n - 1].view !== 'side' ? 0 : n + 1 < order.length && order[n + 1].view !== 'side' ? 2 : 1 : 0;
-      const cl = side ? corridorSide[o][i % 4] : t.feature === 'shrine_small' ? shrineTile : corridor[(i * 3 + (h % 2)) % NV], rl = side ? ravineSide[o][i % 3] : ravine[h % 5];
+      const side = t.view === 'side', o = side ? n && order[n - 1].view !== 'side' ? 0 : n + 1 < order.length && order[n + 1].view !== 'side' ? 2 : 1 : 0, boss = r ? null : sets.of(t);
+      const cl = boss ? boss : side ? corridorSide[o][i % 4] : t.feature === 'shrine_small' ? shrineTile : corridor[(i * 3 + (h % 2)) % NV], rl = side ? ravineSide[o][i % 3] : ravine[h % 5];
       if (r && ev.on && i >= ev.i) {                               // this tile is changing
         const p = ev.t - ev.hit - (i - ev.i) * .16, sink = clamp(p / 1.15, 0, 1), old = y + DROP - 16 * sink * sink;
         if (sink < 1) drawn(ev.kinds[i % RING] || 'tile_steps_a', cl, i, old, 1 - sink * .85, 1e-6 + sink); if (p > -.1) drawn(t.kind, rl, i, y - 1.5 * (1 - ss(0, .7, p)), ss(.1, 1.2, p), 0); continue;
@@ -269,24 +319,47 @@ export async function buildWorld(scene, q = 'high') {
       drawn(t.kind, r ? rl : cl, i, y, 1, 0);
       if (!r && n && isRavine(order[n - 1].kind)) for (const [k, a] of exitWall.e) kinds[k]?.add(a, i * TILE, y, 1, 1);
     }
-    for (let n = 0; n < kindList.length; n++) kindList[n].done();
+    sets.warmKinds(); for (let n = 0; n < kindList.length; n++) kindList[n].done();
   };
 
+  // ---- things that break ----
+  // many loose pieces, drawn in one go per material: the clip moves plain nodes, their places are copied over each frame
+  const loosePieces = g => {
+    g.updateMatrixWorld(true); const sets = new Map(), all = []; g.traverse(m => { if (m.isMesh) all.push(m); });
+    for (const m of all) { const k = m.material; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(m); }
+    const batches = []; for (const [k, list] of sets) {
+      let v = 0, n = 0; for (const m of list) { v += m.geometry.attributes.position.count; n += m.geometry.index.count; } const b = new THREE.BatchedMesh(list.length, v, n, k), nodes = [];
+      for (const m of list) { const q = m.geometry.clone(); for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(a)) q.deleteAttribute(a); b.addInstance(b.addGeometry(q)); const o = new THREE.Object3D(); o.name = m.name; o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale); m.parent.add(o); for (const c of [...m.children]) o.add(c); m.removeFromParent(); nodes.push(o); }
+      b.frustumCulled = b.perObjectFrustumCulled = b.sortObjects = false; b.castShadow = k.name !== 'M_path'; b.receiveShadow = true; b.name = 'tower_' + k.name; g.add(b); batches.push([b, nodes]);
+    }
+    const inv = new THREE.Matrix4(), mm = new THREE.Matrix4(); const pose = () => { g.updateMatrixWorld(true); inv.copy(g.matrixWorld).invert(); for (const [b, nodes] of batches) for (let i = 0; i < nodes.length; i++) b.setMatrixAt(i, mm.multiplyMatrices(inv, nodes[i].matrixWorld)); }; pose(); return { batches, pose };
+  };
   // ---- the falling tower ----
   if (tower) {
     const g = tower.scene; g.visible = false; g.traverse(o => { if (o.material?.name === 'M_tower' && !o.material.userData.dark) { o.material.userData.dark = true; o.material.color.multiplyScalar(.55); } }); group.add(g); ev.obj = g; ev.paths = [];
     g.traverse(m => { if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; if (m.material.name === 'M_path') ev.paths.push(m); else mat(m.material, 'tower'); });
-    // 184 loose pieces, drawn in one go per material: the clip moves plain nodes, their places are copied over each frame
-    g.updateMatrixWorld(true); const sets = new Map(), all = []; g.traverse(m => { if (m.isMesh) all.push(m); });
-    for (const m of all) { const k = m.material; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(m); }
-    ev.batches = []; ev.paths = []; for (const [k, list] of sets) {
-      let v = 0, n = 0; for (const m of list) { v += m.geometry.attributes.position.count; n += m.geometry.index.count; } const b = new THREE.BatchedMesh(list.length, v, n, k), nodes = [];
-      for (const m of list) { const q = m.geometry.clone(); for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(a)) q.deleteAttribute(a); b.addInstance(b.addGeometry(q)); const o = new THREE.Object3D(); o.name = m.name; o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale); m.parent.add(o); for (const c of [...m.children]) o.add(c); m.removeFromParent(); nodes.push(o); }
-      b.frustumCulled = b.perObjectFrustumCulled = b.sortObjects = false; b.castShadow = k.name === 'M_tower'; b.receiveShadow = true; b.name = 'tower_' + k.name; g.add(b); ev.batches.push([b, nodes]); if (k.name === 'M_path') ev.paths.push(b);
-    }
-    const inv = new THREE.Matrix4(), mm = new THREE.Matrix4(); ev.pose = () => { g.updateMatrixWorld(true); inv.copy(g.matrixWorld).invert(); for (const [b, nodes] of ev.batches) for (let i = 0; i < nodes.length; i++) b.setMatrixAt(i, mm.multiplyMatrices(inv, nodes[i].matrixWorld)); }; ev.pose();
+    Object.assign(ev, loosePieces(g)); ev.paths = ev.batches.filter(([b]) => b.name === 'tower_M_path').map(([b]) => b);
     ev.mix = new THREE.AnimationMixer(g); const c = tower.animations.find(a => a.name === 'fall') || tower.animations[0]; if (c) { ev.act = ev.mix.clipAction(c); ev.act.setLoop(THREE.LoopOnce); ev.act.clampWhenFinished = true; ev.len = c.duration; }
   }
+  // ---- the cedar and the water wheel: the clip's first frame is the clean state, its last frame the broken one ----
+  // cedar: its trunk is plat_cedar, so give playPart the s of that span. wheel: rolls ahead of him at his own speed for three seconds.
+  const PART = { cedar: { hit: 2.2, keep: 62 }, wheel: { hit: .9, keep: 95, roll: 12, till: 3.9, r: 2.6 } }, part = { on: false, id: '', s: 0, t: 0 };
+  { const [c, w] = await breaks; for (const [id, src] of [['cedar', c], ['wheel', w]]) { const K = PART[id]; if (!src) { missing.push(id + '_event'); continue; }
+    const g = K.obj = src.scene; g.visible = false; g.traverse(m => { if (!m.isMesh) return; if (m.material.name === 'M_twig') { m.material.alphaTest = .45; m.material.color.setRGB(.55, .74, .72); m.material.transparent = false; m.material.depthWrite = true; m.material.side = THREE.DoubleSide; } dress(m.material, { fall: id === 'wheel' ? 0 : .5 }); }); group.add(g); Object.assign(K, loosePieces(g));
+    K.mix = new THREE.AnimationMixer(g); K.act = K.mix.clipAction(src.animations[0]); K.act.setLoop(THREE.LoopOnce); K.act.clampWhenFinished = true; K.len = src.animations[0].duration; K.act.play(); K.mix.update(0); K.at = NaN; K.more = 0;
+    if (K.roll) { K.hub = null; g.traverse(o => { if (o.name === 'whl_hub') K.hub = o; }); K.mine = K.batches.map(([, nodes]) => nodes.map(o => /^whl/.test(o.name))); } K.pose(); } }
+  const partAt = (K, s, t) => { K.at = s; K.more = 0; K.obj.visible = true; K.obj.position.set(0, levelOf(Math.floor((s + .1) / TILE)), -s); K.act.reset().play(); K.mix.update(t); K.pose(); };
+  const playPart = (id, s) => { const K = PART[id]; if (!K?.obj) return false; part.on = true; part.id = id; part.s = s; part.t = 0; partAt(K, s, 0); return true; };
+  const partsOff = () => { part.on = false; for (const id in PART) if (PART[id].obj) { PART[id].obj.visible = false; PART[id].at = NaN; } };
+  const PM = new THREE.Matrix4(), PT = new THREE.Matrix4(), PC = new THREE.Vector3();
+  const partTick = (dt, st) => {
+    for (const id in PART) { const K = PART[id]; if (K.at === K.at && st.s > K.at + K.keep) { K.obj.visible = false; K.at = NaN; if (part.id === id) part.on = false; } }
+    if (!part.on) return; const K = PART[part.id], was = part.t; part.t += dt; if (was >= K.len) return; K.mix.update(dt); K.pose(); if (!K.roll) return;
+    if (part.t > K.hit) K.more += (Math.max(9, (st.speed || K.roll) * 1.12) - K.roll) * Math.min(dt, Math.max(0, K.till - was)); // his real speed, on top of the baked one
+    if (!K.more) return; PC.copy(K.hub.position); PM.makeTranslation(PC.x, PC.y, PC.z - K.more); if (part.t < K.till) PM.multiply(PT.makeRotationX(-K.more / K.r)); PM.multiply(PT.makeTranslation(-PC.x, -PC.y, -PC.z));
+    for (let b = 0; b < K.batches.length; b++) { const [B, nodes] = K.batches[b]; for (let i = 0; i < nodes.length; i++) if (K.mine[b][i]) { B.getMatrixAt(i, PT); B.setMatrixAt(i, PT.premultiply(PM)); } }
+  };
+
   // dust: soft round puffs that roll out from where the tower lands and hang for a moment
   const dust = (() => {
     const n = q === 'low' ? 24 : 46, R = rng(77), a = new Float32Array(n * 4), b = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const k = i / n, x = lerp(-9, 5.5, R()), s = k < .6 ? 1 + R() * 8 : 4 + R() * 20; a.set([x, .3 + R() * 1.5, -s, 1.3 + R() * 2.4], i * 4); b.set([(R() - .3) * 3.2, .8 + R() * 2.4, (R() - .35) * 3, k < .6 ? R() * .22 : (s - 3) / 17], i * 4); }
@@ -296,7 +369,7 @@ export async function buildWorld(scene, q = 'high') {
         #include <project_vertex>
         gl_Position+=projectionMatrix*vec4(position.xy*r,0.,0.); }`,
       fragmentShader: `uniform sampler2D tScatter; uniform vec3 uCol; varying vec2 vU; varying float vK,vN; void main(){ float d=dot(vU,vU); if(d>1.) discard; float n=texture2D(tScatter,vU*.16+vN).b; float a=(1.-smoothstep(.1,1.,d+n*.55-.2))*vK*.50; gl_FragColor=vec4(uCol*(.80+.28*vU.y),a); }` })); m.frustumCulled = false; m.visible = false; m.renderOrder = 5; group.add(m);
-    return { mesh: m, tick(t) { m.visible = t > -.05 && t < 3.6; if (!m.visible) return; u.uT.value = t; m.position.set(0, levelOf(ev.i - 1), -ev.s); u.uCol.value.copy(light.fog).lerp(light.sun, .25).multiplyScalar(.80 * Math.min(1, light.si / 5.5)); } };
+    return { mesh: m, tick(t, s = ev.s, y = levelOf(ev.i - 1)) { m.visible = t > -.05 && t < 3.6; if (!m.visible) return; u.uT.value = t; m.position.set(0, y, -s); u.uCol.value.copy(light.fog).lerp(light.sun, .25).multiplyScalar(.80 * Math.min(1, light.si / 5.5)); } };
   })();
   ev.kinds = new Array(RING).fill('');
   const playEvent = s => {
@@ -309,7 +382,7 @@ export async function buildWorld(scene, q = 'high') {
   const pool = {}, live = [];
   const make = name => {
     const g = src[name]; if (!g) return null; const o = new THREE.Group(), inner = SkeletonUtils.clone(g.scene), u = o.userData; u.kind = name; u.inner = inner; o.add(inner); u.big = /^torii|^shrine/.test(name);
-    inner.traverse(m => { if (m.isMesh) { if (/_lod1/.test(m.name)) m.visible = false; m.castShadow = !/_glow/.test(m.material.name) && !/^puddle/.test(name); m.receiveShadow = true; if (u.big) m.material = mat(m.material, name); } if (/^spin/.test(m.name)) u.spin = m; });
+    inner.traverse(m => { if (m.isMesh) { if (/_lod1/.test(m.name)) m.visible = false; m.castShadow = !/_glow/.test(m.material.name) && !/^(puddle|splat)/.test(name); m.receiveShadow = true; if (u.big) m.material = mat(m.material, name); } if (/^spin/.test(m.name)) u.spin = m; });
     if (name === 'shrine_small') { inner.scale.setScalar(.84); inner.position.x = .95; }
     if (g.animations.length) { u.mix = new THREE.AnimationMixer(inner); for (const a of g.animations) u.mix.clipAction(a).play(); }
     u.x0 = inner.position.y; o.visible = false; group.parent.add(o); return o;
@@ -322,9 +395,10 @@ export async function buildWorld(scene, q = 'high') {
   const snap = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3(), fwd = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const update = (dt, st) => {
     U.uTime.value = st.time ?? (U.uTime.value + dt); const T = st.tiles; let dirty = !ready;
-    if (T) for (let n = 0; n < T.length; n++) { const rv = isRavine(T[n].kind), r = (rv ? 1 : 0) + (T[n].view === 'side' ? 2 : 0); if (sig[n] !== T[n].index || sigR[n] !== r) { if (sig[n] > T[n].index + 3) { lvIdx.fill(-1); cur = from = to = 0; rideT = 9; ev.on = false; U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; } sig[n] = T[n].index; sigR[n] = r; dirty = true; } if (!rv && T[n].index >= 0) ev.kinds[T[n].index % RING] = T[n].kind; }
+    if (T) for (let n = 0; n < T.length; n++) { const rv = isRavine(T[n].kind), r = (rv ? 1 : 0) + (T[n].view === 'side' ? 2 : 0); if (sig[n] !== T[n].index || sigR[n] !== r) { if (sig[n] > T[n].index + 3) { lvIdx.fill(-1); cur = from = to = 0; rideT = 9; ev.on = false; partsOff(); sets.clear(); U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; } sig[n] = T[n].index; sigR[n] = r; dirty = true; } if (!rv && T[n].index >= 0) ev.kinds[T[n].index % RING] = T[n].kind; }
     if (ev.on && !st.event && ev.s > st.s && st.s > .3) { ev.on = false; U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; dirty = true; } // only the loading screen's warm-up: a real run has no event yet
     if (dirty && T) { levels(T); ready = true; const l = levelOf(Math.max(0, Math.floor((st.s + 1) / TILE))); if (rideT > 5 && !ev.on && st.s < 1) cur = from = to = l; }
+    if (sets.follow(dt, st) || sets.warming) dirty = true; if (sets.mood.k !== moodWas) setTime(day);
     // ride the drop and the climb
     const l = levelOf(Math.max(0, Math.floor((st.s + .82) / TILE))); if (l !== to && !(ev.on && ev.i * TILE > st.s + 1)) { from = cur; to = l; rideT = 0; }
     if (rideT < 5) { rideT += dt; const k = clamp(rideT / 1.05, 0, 1), was = cur; cur = to < from ? lerp(from, to, k * k * (1.6 - .6 * k)) : lerp(from, to, ss(0, .75, k)); if (k >= 1) { cur = to; rideT = 9; } }
@@ -332,11 +406,11 @@ export async function buildWorld(scene, q = 'high') {
     if (ev.on) { ev.w += dt; U.uBare.value.z = clamp(ev.w / .7, .001, 1); }
     if (ev.on && ev.t === 0 && ev.s - .8 - st.s > Math.max(28, 2.75 * (st.speed || 8))) dirty = true; // hold the fall until it is close enough to see, but leave time for the path to settle
     else if (ev.on) { ev.t += dt; U.uShow.value = 1; if (ev.obj) { if (ev.obj.visible && ev.t - dt < ev.len + .1) { ev.mix.update(dt); ev.pose(); } if (st.s > ev.s + 40) ev.obj.visible = false; } dirty = dirty || ev.t < ev.hit + 3.2; if (ev.t > ev.hit + 3.2 && st.s > ev.s + 60) { ev.on = false; U.uBare.value.z = 0; } }
-    dust.tick(ev.on ? ev.t - ev.hit : -1);
-    if (Math.abs(st.s - lodAt) > 8) { lodAt = st.s; dirty = true; } if (dirty && T) rebuild(st);
+    partTick(dt, st); if (part.on) { const K = PART[part.id]; dust.tick(part.t - K.hit, part.s, K.obj.position.y); } else dust.tick(ev.on ? ev.t - ev.hit : -1);
+    if (Math.abs(st.s - lodAt) > 8) { lodAt = st.s; dirty = true; } if (dirty && T) rebuild(st); sets.crowdTick(dt, st, order); if (hasPlat) spans(st.platforms);
     for (let n = 0; n < live.length; n++) { const o = live[n], u = o.userData, z = o.position.z; u.inner.position.y = u.x0 + heightAt(-z); if (u.spin && u.lz === u.lz) u.spin.rotation.x += (z - u.lz) * 1.9; u.lz = z; if (u.mix && -z - st.s < 60) u.mix.update(dt); }
     // the sun follows the chef in whole shadow-map steps, so shadows never shimmer
     const step = 36 / sun.shadow.mapSize.x; fwd.copy(light.dir).negate(); right.crossVectors(fwd, Y).normalize(); upv.crossVectors(right, fwd); snap.set(0, 0, -st.s - 6); const a = Math.round(snap.dot(right) / step) * step, b = Math.round(snap.dot(upv) / step) * step, c = snap.dot(fwd); snap.set(0, 0, 0).addScaledVector(right, a).addScaledVector(upv, b).addScaledVector(fwd, c); sun.target.position.copy(snap); sun.position.copy(snap).addScaledVector(light.dir, 45);
   };
-  return { group, update, spawn, release, setSeason, setTime, playEvent, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; }, uniforms: U };
+  return { platforms: hasPlat, group, update, spawn, release, setSeason, setTime, playEvent, playPart, clearParts: partsOff, bossSet: (id, from, to) => id ? sets.dress(id, from, to) : (sets.clear(), true), get bossAt() { return sets.at; }, partHit: { cedar: PART.cedar.hit, wheel: PART.wheel.hit }, get part() { return part; }, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; }, uniforms: U };
 }

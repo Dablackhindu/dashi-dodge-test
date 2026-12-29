@@ -1,6 +1,8 @@
 // The Samurai Chef. The simulation owns where he is; this file owns how he looks getting there.
 // Reads state: s,x,y,speed,action,clip,clipT,airT,mode,near,deaths|counter. Sets object.position itself (0 = path top, forward = -Z).
 // Reads state.vault {s,top,depth} (what is under this jump): the vaults and side flips put the hand down on it. Without it he takes a stride jump.
+// Platforms: state.y may rest at any height; that height is his floor. He works out his own landing from state.platforms (CONTRACT2 A) with y, vy and speed, again every frame.
+// Actions jump, leap, fall, bounce, drop, ledge are in the air; drop and ledge start him already falling, bounce turns him over once. state.edge < .35 on a platform: he teeters.
 // Optional: nearGrade 0..2 (size of the wobble), airH/airLen (another arc than 2.5 m in 0.7 s), lean (degrees, replaces the lane lean).
 // state.clip may be a sim name (jump, vault, jumpOver, jumpOver1, leap, slide, hit, wobble, run, walk) or an exact move name (see MOVES).
 import * as THREE from 'three';
@@ -8,11 +10,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildBeard } from './chef_beard.js';
 import { buildGear } from './chef_gear.js';
 import { reach, hull, lowest, worldQ, setWorldQ, Marks } from './chef_ik.js';
-import { emit } from './bus.js';
+import { bus, emit } from './bus.js';
 const V = 'assets/chef/', url = f => new URL('../' + V + f, import.meta.url).href, D2R = Math.PI / 180;
 const clamp = THREE.MathUtils.clamp, damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), smooth = THREE.MathUtils.smoothstep;
 // which moves each sim name may use, in turn
-const POOL = { jump: ['JumpOver2', 'Vault'], vault: ['JumpOver1', 'VaultParkour'], jumpOver1: ['VaultParkour', 'JumpOver1'], jumpOver: ['VaultRoll', 'JumpOver'], leap: ['Jump'], flip: ['Jump'] };
+const POOL = { jump: ['JumpOver2', 'Vault'], vault: ['JumpOver1', 'VaultParkour'], jumpOver1: ['VaultParkour', 'JumpOver1'], jumpOver: ['VaultRoll', 'JumpOver'], leap: ['Jump'], flip: ['Jump'], bounce: ['Vault', 'JumpOver2'], ledge: ['JumpOver2', 'Vault'], drop: ['Vault', 'JumpOver2'] };
 // rate: speed of the recovery on the ground (1 = as filmed). in/out: blends. dip: how far the knees give on landing. feet: clip second from which the legs run again (default: landing)
 // edge: how far behind the front edge of the thing the palm goes down. slip: he hangs back this much around the plant, so the hand stays down longer
 const MOVES = {
@@ -89,28 +91,33 @@ export async function loadChef() {
   // how far the picture sits ahead of the game's own position (never more than slip)
   function ahead(t, s) { const k = mv.slip || 0; if (!k || J.t0 > 8) return 0; if (t < J.t0) return k * smooth(t, J.t0 - .2, J.t0); if (t > J.t1) return -k * (1 - smooth(t, J.t1, J.t1 + .28)); return clamp(relAt(marks.at(t)) - (s - J.at), -k * 1.6, k * 1.6); }
   // breaking out of a recovery: hold the last pose shown and ease from it into the new one, so nothing jumps however far apart they are
-  const all = Object.values(B).filter(b => b !== B.head_end && b !== B.headfront), was = { q: all.map(() => new THREE.Quaternion()), to: all.map(() => new THREE.Quaternion()), hip: new THREE.Vector3(), y: 0, up: 0, z: 0, t: 9, len: .2, push: 0 };
-  let partWas = -1, ease = 0;
+  const all = Object.values(B).filter(b => b !== B.head_end && b !== B.headfront), was = { q: all.map(() => new THREE.Quaternion()), to: all.map(() => new THREE.Quaternion()), hip: new THREE.Vector3(), y: 0, up: 0, z: 0, t: 9, len: .2, push: 0, off: 0, air: false };
+  let shown = 0, partWas = -1, ease = 0, base = 0, from = 0, to = 0, falling = false, high = 0, hard = 1, teeter = false, togo = 0;       // base: the floor his feet and hands work against. from/to: heights he left and will land on
   const raw = all.map(b => b.quaternion.clone()), rawHip = B.Hips.position.clone();
-  function hold(len) { all.forEach((b, i) => { was.q[i].copy(b.quaternion); was.to[i].copy(b.quaternion); }); was.hip.copy(B.Hips.position); was.y = body.position.y; was.up = object.position.y; was.z = shift; was.t = 0; was.len = len; was.push = 0; }
+  function hold(len) { all.forEach((b, i) => { was.q[i].copy(b.quaternion); was.to[i].copy(b.quaternion); }); was.hip.copy(B.Hips.position); was.y = body.position.y - sink; was.up = object.position.y; was.z = shift; was.t = 0; was.len = len; was.push = 0; was.air = false; }
   // turn from a towards q, always round the same side: last remembers which, or a near half-turn would flip over midway
   function arcTurn(a, last, q, k) {
     if (last.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last.copy(q); const c = clamp(a.dot(q), -1, 1), th = Math.acos(c), s = Math.sin(th); let u = 1 - k, v = k; if (s > .02) { u = Math.sin(u * th) / s; v = Math.sin(v * th) / s; }
     q.set(a.x * u + q.x * v, a.y * u + q.y * v, a.z * u + q.z * v, a.w * u + q.w * v).normalize();
   }
+  // where he will come down: the first deck, or the ground, that his arc meets on the way down
+  function foresee(st, Y) {
+    const v = st.vy || 0, g = st.action === 'leap' ? 17.41 : 40.816, P = st.platforms, hit = h => (v + Math.sqrt(Math.max(0, v * v + 2 * g * (Y - h)))) / g; to = 0; togo = hit(0);
+    if (P) for (let i = 0; i < P.length; i++) { const p = P[i]; if (p.gone || Y + Math.max(0, v) * Math.max(0, v) / (2 * g) < p.y - .01 || v <= 0 && p.y > Y - .02) continue; const t = hit(p.y), s = (st.s || 0) + (st.speed || 0) * t; if (t < togo && s >= p.s - .1 && s <= p.s + p.len + .1) { togo = t; to = p.y; } }
+  }
   function takeoff(st) {
-    if (landed && move && J.layer && J.layer.w > .15) hold(.22);
+    if (landed && move && J.layer && J.layer.w > .15 || move && !landed && !falling && prev !== 'bounce') { hold(.22); was.off = shown; was.air = true; }   // a jump pressed while he is coming off an edge, as he lands, or just after: how far the picture sat from the game's height eases away too
     const a = st.action === 'leap' || st.clip === 'leap' ? AIR.leap : AIR.jump, v = Math.max(3, st.speed || 0), at0 = st.airT || 0, ob = a === AIR.jump && st.vault && st.vault.top > 0 ? st.vault : null; let tp = 0;
-    H = st.airH || a.h; airLen = st.airLen || a.t; u = 0; J.s0 = (st.s || 0) - v * at0; J.v = v; J.x0 = st.x || 0; J.t0 = J.t1 = 9; J.feet = -1; J.ob = !!ob; if (ob) { J.front = ob.s - ob.depth / 2; J.back = ob.s + ob.depth / 2; J.top = ob.top; }
-    const last = top?.n; move = pick(st.clip); if (MOVES[move].edge) { if (ob) { J.at = Math.min(ob.s, J.front + MOVES[move].edge); tp = (J.at - J.s0) / v; } if (!ob || tp < .13 || tp > .57) move = pick('jump'); } if (move === last && MOVES[move].spin === 1) move = pick('jump');
-    mv = MOVES[move]; const m = meta[move], k = mv.slip || 0; for (const h of arm) h.on = false; J.real = !(mv.edge || mv.ride && a === AIR.jump);
+    H = st.airH || a.h; airLen = a.t; high = st.y || 0; u = falling ? .5 : 0; J.s0 = (st.s || 0) - v * at0; J.v = v; J.x0 = st.x || 0; J.t0 = J.t1 = 9; J.feet = -1; J.ob = !!ob; if (ob) { J.front = ob.s - ob.depth / 2; J.back = ob.s + ob.depth / 2; J.top = ob.top; }
+    const last = top?.n, level = Math.abs(to - from) < .05 && !falling; move = pick(st.clip); if (!level && (MOVES[move].edge || falling && MOVES[move].roll)) move = pick('jump'); if (MOVES[move].edge) { if (ob) { J.at = Math.min(ob.s, J.front + MOVES[move].edge); tp = (J.at - J.s0) / v; } if (!ob || tp < .13 || tp > .57) move = pick('jump'); } if (move === last && MOVES[move].spin === 1) move = pick('jump');
+    mv = MOVES[move]; const m = meta[move], k = mv.slip || 0; for (const h of arm) h.on = false; J.real = !(mv.edge || mv.ride && a === AIR.jump && level);
     marks.clear(); marks.add(0, Math.max(0, m.takeoff - .1)); marks.add(.07, m.takeoff);
     if (mv.edge) for (let i = 0; i < 4; i++) { const T = m.hold[0] + (m.hold[1] - m.hold[0]) * i / 3; marks.add(Math.max(.11, tp + (relAt(T) + k * (i / 1.5 - 1)) / v), T); }
     marks.add(airLen, m.land); let e = airLen, T = m.land;
     if (mv.roll) for (let i = 1; i < 4; i++) { T = m.hold[0] + (m.hold[1] - m.hold[0]) * i / 3; e = airLen + (relAt(T) - relAt(m.land) + k * i / 1.5) / v; marks.add(e, T); }
     marks.add(e + (m.end - T) / mv.rate, m.end); marks.done(); J.end = e + (m.end - T) / mv.rate;
     if (m.hold && k) { J.t0 = mv.roll ? airLen : marks.when(m.hold[0]); J.t1 = marks.when(m.hold[1]); if (mv.roll) { J.at = J.s0 + v * airLen - relAt(m.land) + k; J.top = ob ? J.top : 0; } for (const h of arm) { const w = m.hands[h.n]; if (!w) continue; h.on = true; h.t0 = mv.roll ? airLen : marks.when(w[0]); h.t1 = marks.when(w[1]); h.off = w[2]; h.w = 0; } }
-    if (!J.real) arc(m); play(move, marks.at(at0), mv.in); landed = false; J.layer = top; object.userData.move = move;
+    if (!J.real) arc(m); if (falling) { hold(.2); was.off = shown; was.air = true; } play(move, marks.at(falling ? u * airLen : at0), mv.in); landed = false; J.layer = top; object.userData.move = move;
   }
   // how much higher than filmed he has to ride: hand at the top of the thing, trunk clear of it, a clean arc from ground to ground
   function arc(m) {
@@ -128,17 +135,48 @@ export async function loadChef() {
     body.rotation.y = r;
   }
   function gaitFoot(j, ph, p, q) { p.set(0, 0, 0); let sum = 0; for (let i = 0; i < 4; i++) { const w = gw4[i]; if (w < .001) continue; const n = GN[i], f = (((ph + meta[n].left - meta.Dash.left) % 1 + 1) % 1) * 48, a = Math.floor(f) % 48, b = (a + 1) % 48, k = f - Math.floor(f), F = feet[n][j]; tv2.copy(F[a][0]).lerp(F[b][0], k); p.addScaledVector(tv2, w); tq2.copy(F[a][1]).slerp(F[b][1], k); sum += w; if (sum === w) q.copy(tq2); else q.slerp(tq2, w / sum); } return p; }
+  // ---- the last pose: a kabuki mie. One still pose, made once from two clips (the trunk of Walk, the braced legs of SuddenStop) with feet and hands set wide; it locks on the clapper, 1.17 s after the last hit
+  const MIE = 1.17, mie = { t: -1, k: 0, at: 0, q: [], hip: new THREE.Vector3(), turn: 2.55, head: .5 };
+  function makeMie() {
+    const r0 = body.rotation.y; body.rotation.set(0, 0, 0); object.position.set(0, 0, 0); body.position.set(0, 0, 0);
+    for (const o of names) A[o].setEffectiveWeight(o === 'Walk' ? .7 : o === 'SuddenStop' ? .3 : 0); A.Walk.time = .25; A.SuddenStop.time = .5; mixer.update(0); object.updateMatrixWorld(true);
+    tv.setFromMatrixPosition(B.Hips.matrixWorld); tv.set(0, .70 * legLen + .08, 0); B.Hips.parent.worldToLocal(tv); B.Hips.position.copy(tv);
+    object.updateMatrixWorld(true); nudge('Spine02', 'x', -.05); nudge('Spine', 'x', -.10); nudge('Spine', 'y', -.22); nudge('Head', 'x', .06); object.updateMatrixWorld(true);
+    for (const l of leg) { const s = l.n === 'Left' ? 1 : -1; l.goal.set(s * .56, .1, s > 0 ? .16 : -.12); hint.set(s * .8, 0, .7); bq.setFromAxisAngle(ax.y, s * .75); feetFlat(l, bq); reach(l.a, l.b, l.c, l.goal, hint, l.q); l.goal.y -= Math.min(lowest(l.c, l.pts), lowest(l.toe, l.tips)); reach(l.a, l.b, l.c, l.goal, hint, l.q); }
+    const R = arm[1], L = arm[0]; tv.setFromMatrixPosition(R.a.matrixWorld); hint.set(-.2, -1, -.2); tv.add(tv2.set(-.62, .10, .34)); reach(R.a, R.b, R.c, tv, hint); palmTo(R, .25, 1, .1);   // the arm thrust out, palm up against the world
+    tv.setFromMatrixPosition(L.a.matrixWorld); hint.set(1, .1, -.2); tv.add(tv2.set(.34, .30, .16)); reach(L.a, L.b, L.c, tv, hint); palmTo(L, -.5, .85, 0);                                       // the other lifted and bent beside his head
+    mie.q = all.map(b => b.quaternion.clone()); mie.hip.copy(B.Hips.position); body.rotation.y = r0;
+  }
+  // the foot level on the floor, toes the way `turnQ` points
+  function feetFlat(l, turnQ) { worldQ(l.c, l.q); tv.setFromMatrixPosition(l.toe.matrixWorld); tv2.setFromMatrixPosition(l.c.matrixWorld); tv.sub(tv2).normalize(); tv2.set(0, -.42, .9).normalize().applyQuaternion(turnQ); l.q.premultiply(tq.setFromUnitVectors(tv, tv2)); }
+  // fingers towards (fx fy fz): the hand turns on the wrist so that they point there
+  function palmTo(h, fx, fy, fz) {
+    const m = new THREE.Vector3(); for (const o of h.pts) m.add(o); m.normalize(); worldQ(h.c, tq); m.applyQuaternion(tq); setWorldQ(h.c, tq.premultiply(bq.setFromUnitVectors(m, tv2.set(fx, fy, fz).normalize())));
+  }
+  bus.addEventListener('hit', e => { if (e.detail?.end) mie.t = 0; }); bus.addEventListener('mie', () => { if (mie.t >= 0) mie.t = Math.max(mie.t, MIE); });
+  for (const n of ['restart', 'menu']) bus.addEventListener(n, () => { mie.t = -1; mie.k = 0; });
+  function doMie(dt, st) {
+    const real = st.time > mie.at ? Math.min(st.time - mie.at, .1) : dt; mie.at = st.time || 0; if (mie.t < 0) return; mie.t += real;   // the crack runs on the real clock, the hit slows the game's own
+    if (st.mode === 'summary') { mie.t = -1; mie.k = 0; hold(.6); return; } if (st.mode !== 'grace') { mie.t = -1; mie.k = 0; return; }
+    const t = mie.t, k = mie.k = smooth(t, .72, 1.04), lock = smooth(t, MIE - .13, MIE); if (k <= 0) return;
+    const e = k < 1 ? k : 1, up = .07 * Math.sin(Math.PI * smooth(t, .72, 1.1)); body.rotation.set(0, body.rotation.y + mie.turn * e, body.rotation.z * (1 - e));
+    for (let i = 0; i < all.length; i++) all[i].quaternion.slerp(mie.q[i], e); B.Hips.position.lerp(mie.hip, e); body.position.multiplyScalar(1 - e); body.position.y += up;
+    nudge('Head', 'y', mie.head * (lock * 2.1 - 1.1) * e); nudge('Head', 'x', (1 - lock) * .38 * e); nudge('Head', 'z', (1 - lock) * -.25 * e + lock * .14);   // chin down and away, then round and locked
+    object.updateMatrixWorld(true);
+  }
   function wobble(k) { wob = clamp(k, 0, 2); wobT = 0; side = -side; }
 
   function update(dt, st) {
-    dt = Math.min(dt, .05); const act = st.action || 'run', speed = st.speed ?? 0, y = Math.max(0, st.y || 0), x = st.x || 0, airT = st.airT || 0, air = act === 'jump' || act === 'leap' || act === 'fall' || (act === 'hit' && y > .02);
+    dt = Math.min(dt, .05); const act = st.action || 'run', speed = st.speed ?? 0, Y = Math.max(0, st.y || 0), x = st.x || 0, airT = st.airT || 0, air = act === 'jump' || act === 'leap' || act === 'fall' || act === 'drop' || act === 'ledge' || act === 'bounce' || (act === 'hit' && (st.air ?? Y > from + .02));
     // ---- what is happening
     const again = air && airT < prevAir - 1e-4;
-    if (air && (again || !(prev === 'jump' || prev === 'leap' || prev === 'fall' || prev === 'air'))) takeoff(st);
+    const starts = air && (again || !(prev === 'jump' || prev === 'leap' || prev === 'fall' || prev === 'drop' || prev === 'ledge' || prev === 'bounce' || prev === 'air')); if (!air) from = Y; else if (again) from = Y;
+    if (air) foresee(st, Y); else to = Y; if (starts) { falling = act === 'drop' || act === 'ledge' || act === 'fall' && !again; takeoff(st); }
+    if (air) high = Math.max(high, Y); base = !air ? Y : to > from && u > .5 && Y > to - .1 ? to : Math.min(from, to); const y = Y - base, left = Math.max(0, Y - to);       // from here on every height is above the floor he belongs to
     if (air && move) {
-      u = Math.max(u, clamp(airT / airLen, 0, 1)); if (act === 'fall') u = Math.max(u, 1 - y / H); J.t = u * airLen; if (top && top.n === move) top.t = marks.at(J.t);
+      if (st.platforms && st.platforms.length && !(act === 'fall' && !falling)) u = Math.min(1, u + (1 - u) * Math.min(1, dt / Math.max(dt, togo + dt))); else u = Math.max(u, clamp(falling ? .5 + airT * 1.6 : airT / airLen, 0, 1)); if (act === 'fall' && !falling) u = Math.max(u, 1 - left / H); J.t = u * airLen; if (top && top.n === move) top.t = marks.at(J.t);
     } else if (move) {
-      if (!landed) { landed = true; landT = 0; J.t = airLen; if (mv.roll && J.t0 < 9) J.at = (st.s || 0) - relAt(marks.at(airLen)) + mv.slip; if (!mv.roll) kick = .5; if (queued >= 0) { wobble(queued); queued = -1; } }
+      if (!landed) { if (u < .9) hold(.14); hard = clamp((high - Y) / 2.5, .5, 1.5); landed = true; landT = 0; J.t = airLen; if (mv.roll && J.t0 < 9) J.at = (st.s || 0) - relAt(marks.at(airLen)) + mv.slip; if (!mv.roll) kick = .5 * hard; if (queued >= 0) { wobble(queued); queued = -1; } }
       landT += dt; J.t = airLen + landT; if (J.layer && J.layer.n === move) J.layer.t = marks.at(J.t); if (top && top === J.layer && J.t > J.end - mv.out) drop(mv.out);
       const veer = Math.abs(x - (px ?? x)) > 2.5 * dt && Math.abs(x - J.x0) > .02; if (veer && top === J.layer) { hold(.22); drop(.02); }       // a lane change ends the recovery at once
       if (act === 'slide' || (act === 'hit' && J.layer && J.layer.w > .15)) hold(act === 'slide' ? .16 : .12); if (act === 'slide' || act === 'hit' || !J.layer || J.layer.n !== move || (!top && J.layer.w <= .001)) { move = null; J.layer = null; }
@@ -151,7 +189,7 @@ export async function loadChef() {
     if (act === 'hit' && !hitting) { hitting = true; play('Stumble', .12, .05); wobble(2); }
     if (top && top.n === 'Stumble') { top.t += dt * 1.25; if (act !== 'hit' && top.t > .62) { drop(.28); } }
     if (act !== 'hit') hitting = false;
-    if (act === 'wobble' && prev !== 'wobble') wobble(1);
+    if (act === 'wobble' && prev !== 'wobble') wobble(1); { const e = !air && Y > .3 && (st.edge ?? 99) < .35; if (e !== teeter) { teeter = e; if (e && wobT > .5) wobble(0); } }
     const nn = st.near ?? 0; if (nn > near && act !== 'hit') { const k = st.nearGrade ?? ((st.streak || 0) >= 4 ? 2 : (st.streak || 0) >= 2 ? 1 : 0); if (air || act === 'slide') queued = k; else wobble(k); } near = nn;
     if (queued >= 0 && !air && act !== 'slide') { wobble(queued); queued = -1; }
     // ---- gait: walk, run, sprint, dash share one phase; the pace of the blend sets the cadence, so planted feet hold still
@@ -159,7 +197,7 @@ export async function loadChef() {
     const gw = (1 - w1), gr = w1 * (1 - w2), gs = w1 * w2 * (1 - w3), gd = w1 * w2 * w3, M = meta;
     const pace = gw * M.Walk.pace + gr * M.Run.pace + gs * M.Sprint.pace + gd * M.Dash.pace, cyc = gw * M.Walk.dur + (1 - gw) * M.Run.dur;
     const rate = speed / Math.max(.1, pace) / cyc; phase = (phase + Math.min(rate, 2.9) * dt) % 1; object.userData.slip = Math.max(0, rate - 2.9) * pace * cyc;
-    { const f = Math.floor((phase - M.Dash.left + 1.03) % 1 * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
+    { const f = Math.floor((phase - M.Dash.left + 1.03) % 1 * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && mie.k < .5 && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
     for (const n of names) W[n] = 0;
     let over = 0; for (const l of lay) { if (!l.n) continue; l.w = clamp(l.w + Math.sign(l.to - l.w) * l.k * dt, 0, 1); if (l.w <= 0 && !l.to) { l.n = ''; continue; } }
     for (const l of lay) if (l.n) over += smooth(l.w, 0, 1); const fit = over > 1 ? 1 / over : 1, under = Math.max(0, 1 - over);
@@ -185,10 +223,11 @@ export async function loadChef() {
     kick = damp(kick, 0, 9, dt); stoop = damp(stoop, stage === 'old' ? 1 : 0, 5, dt); const sk = stoop * (1 - spinning * .75) * (act === 'slide' ? .2 : 1) * (1 - J.hold * .8);
     nudge('Spine02', 'x', (sk * 13 + kick * 7 * (1 - spinning)) * D2R); nudge('Spine', 'x', sk * 13 * D2R); nudge('neck', 'x', -sk * 6 * D2R); nudge('Head', 'x', -sk * 13 * D2R);
     // ---- place him. Vaults, side flips and the dive ride just high enough; stride jumps and leaps follow the game's arc (the clip already lifts the hips, so that much is taken off)
-    const flying = move && air, rise = flying ? meta[move].rise : 0, fast = act === 'fall' ? Math.min(1, y / .6) : 1, lead = move && meta[move].hold ? ahead(J.t, st.s || 0) : 0;
+    const flying = move && air, rise = flying ? meta[move].rise : 0, fast = act === 'fall' ? Math.min(1, left / .6) : 1, lead = move && meta[move].hold ? ahead(J.t, st.s || 0) : 0;
     const part = move ? (J.t < J.t0 ? 0 : J.t > J.t1 ? 2 : 1) : -1; if (part !== partWas) { ease = part === 2 && mv.roll ? shift - lead : 0; partWas = part; } ease = damp(ease, 0, 14, dt);   // no step where the hands take or leave the ground
-    shift = move ? lead + ease : damp(shift, 0, 14, dt); const py = flying && !J.real ? rideAt(J.t) * fast : y * (1 - Math.min(.45, rise / H)); object.position.set(x, py, -(st.s || 0) - shift);
-    body.position.y = 0; object.updateMatrixWorld(true); hint.set(0, 0, -1);
+    shift = move ? lead + ease : damp(shift, 0, 14, dt); const py = flying && !J.real ? rideAt(J.t) * fast : y - (flying ? Math.min(.45 * H, rise) * 4 * u * (1 - u) : 0); object.position.set(x, py, -(st.s || 0) - shift);
+    body.position.set(0, 0, 0); if (flying && act === 'bounce') { const a = -Math.PI * 2 * smooth(u, .08, .82); object.updateMatrixWorld(true); tv.setFromMatrixPosition(B.Hips.matrixWorld); object.worldToLocal(tv); bq.setFromAxisAngle(ax.x, a); body.quaternion.premultiply(bq); tv2.copy(tv).applyQuaternion(bq); body.position.set(0, tv.y - tv2.y, tv.z - tv2.z); }
+    object.updateMatrixWorld(true); hint.set(0, 0, -1);
     if (move && mv.lift && landed && J.layer) {                                                    // straight back into the run: the legs catch him and the chest comes up, it never drops to the ground
       tv.setFromMatrixPosition(B.Head.matrixWorld); tv2.setFromMatrixPosition(B.Hips.matrixWorld); tv.sub(tv2).normalize(); const up = Math.max(0, .76 - tv2.y) * smooth(landT, 0, .08) * J.layer.w, miss = -.15 + 1.2 * smooth(landT, -.02, .2) - Math.asin(clamp(tv.y, -1, 1));
       if (miss > 0) { tv2.set(-tv.z, 0, tv.x).normalize(); bq.setFromAxisAngle(tv2, miss * J.layer.w); worldQ(B.Hips, tq); setWorldQ(B.Hips, tq.premultiply(bq)); }
@@ -203,7 +242,7 @@ export async function loadChef() {
     }
     const steps = J.feet >= 0;
     if (steps) {
-      const t = J.feet; J.feet += dt; bend = mv.dip * (t / .07) * Math.exp(1 - t / .07); worldQ(body, bq);
+      const t = J.feet; J.feet += dt; bend = mv.dip * hard * (t / .07) * Math.exp(1 - t / .07); worldQ(body, bq);
       for (let j = 0; j < 2; j++) { const l = leg[j]; gaitFoot(j, phase, tv, l.q); const sw = mv.lift ? .17 : .26, kx = l.stance ? 1 - smooth(t, .08, .26) : 1 - smooth(t, 0, sw), ky = l.stance ? 1 - smooth(t, 0, .05) : kx; tv.x += l.off.x * kx; tv.z += l.off.z * kx; tv.y = Math.max(tv.y + l.off.y * ky + (l.stance || t > sw ? 0 : .13 * Math.sin(Math.PI * t / sw)), .06); l.goal.copy(tv).applyMatrix4(body.matrixWorld); l.goal.y -= body.position.y; l.q.premultiply(bq); const tw = l.stance ? .07 : .2; if (t < tw) l.q.slerp(l.q0, 1 - smooth(t, 0, tw)); }
       let far = 0; for (const l of leg) if (l.goal.y - py < .2) { tv.setFromMatrixPosition(l.a.matrixWorld); const h = Math.hypot(tv.x - l.goal.x, tv.z - l.goal.z), r = .985 * legLen; far = Math.max(far, tv.y - l.goal.y - Math.sqrt(Math.max(.04, r * r - h * h))); }
       J.drop = far > J.drop ? damp(J.drop, far, 45, dt) : damp(J.drop, far, 12, dt);
@@ -222,9 +261,10 @@ export async function loadChef() {
     }
     if (was.t < was.len) {
       was.t += dt; const k = smooth(was.t, 0, was.len); for (let i = 0; i < all.length; i++) arcTurn(was.q[i], was.to[i], all[i].quaternion, k); B.Hips.position.lerpVectors(was.hip, tv.copy(B.Hips.position), k);
-      body.position.y = was.y + (body.position.y - was.y) * k; object.position.y = Math.max(object.position.y, was.up * (1 - k)); object.position.z = -(st.s || 0) - (was.z + (shift - was.z) * k); object.updateMatrixWorld(true);
+      body.position.y = was.y + (body.position.y - was.y) * k; object.position.y = was.air ? py + (was.off - (py - y)) * (1 - k) : Math.max(object.position.y, (was.up - base) * (1 - k)); object.position.z = -(st.s || 0) - (was.z + (shift - was.z) * k); object.updateMatrixWorld(true);
       let lo = 9; for (const l of leg) lo = Math.min(lo, lowest(l.c, l.pts), lowest(l.toe, l.tips)); for (const h of arm) lo = Math.min(lo, lowest(h.c, h.pts)); was.push = damp(was.push, Math.max(0, -lo), 16, dt); body.position.y += was.push * Math.min(1, (was.len - was.t) / .05 + .2); body.updateMatrixWorld(true);  // eased up off the paving, never shoved
     }
+    doMie(dt, st);
     // ---- never let a blend push a foot or hand through the paving
     let dip = 0; const vy = st.vy || 0; jolt = damp(jolt, clamp((vy - vyWas) * .02, 0, .2), 25, dt); vyWas = vy;            // the board lags the body: it lifts as he drops and knocks on landing
     const rolling = move && mv.roll && landed; tuckB = damp(tuckB, move && mv.roll && J.layer && J.layer.t > .55 && J.layer.t < 1.30 ? 1 : 0, 14, dt);           // in the roll the board slides down to the small of his back and he goes over it
@@ -235,10 +275,10 @@ export async function loadChef() {
     { const c = st.deaths ?? st.counter ?? 0, s = st.s || 0; if (s < lastS - 50 && (st.age ?? 25) <= 25) hist = c; else if (c > count) hist += c - count; count = c; lastS = s; }   // winning a year back never unmends the armour
     const d = Math.min(9, hist); if (d !== deaths) { if (d > deaths && deaths >= 0) { grow = 0; glow = 1; } deaths = d; uni.uCount.value = d; } grow = Math.min(1, grow + dt * 1.1); glow = damp(glow, 0, 1.4, dt); uni.uGrow.value = grow; uni.uGlow.value = glow;
     if (beard.group.visible) beard.update(dt, speed, vx, st.vy || 0, B, object);
-    body.updateMatrixWorld(true); hips.setFromMatrixPosition(B.Hips.matrixWorld);
+    if (base) object.position.y += base; shown = object.position.y - Y; object.updateMatrixWorld(true); hips.setFromMatrixPosition(B.Hips.matrixWorld);
     prev = air ? (act === 'hit' ? 'air' : act) : act; prevClip = st.clip; prevAir = air ? airT : 0; prevClipT = st.clipT ?? 0;
   }
-  readFeet(); setStage('adult');
+  readFeet(); makeMie(); setStage('adult');
   // body: where his hips are in the world after each update. Hang anything that must stay on him (shield, glow, dust) on this, not on state.x/y/s
   return { object, body: hips, steps: true, update, setStage, clips: g.animations.map(a => a.name), meta, bones: B, material: mat, gear, uniforms: uni, wobble,
     debug: { W, T, J, arm, leg, marks, rideAt, info: () => ({ move, landed, t: J.t, phase, lean, top: top?.n }) }, preload: r => { for (const t of [nm, seams, ...maps, ...gear.textures]) r.initTexture(t); } };

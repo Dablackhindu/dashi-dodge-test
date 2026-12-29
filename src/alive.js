@@ -29,6 +29,7 @@ export async function buildAlive(scene, q = 'high') {
     const T = st.tiles; let any = false, here = false, edge = 1e9; if (T) for (let i = 0; i < T.length; i++) { const t = T[i], r = t.kind.charCodeAt(5) === 114; if (!r) continue; any = true; if (st.s >= t.s && st.s < t.s + 24) here = true; let first = true, end = true; for (let k = 0; k < T.length; k++) if (T[k].kind.charCodeAt(5) === 114) { if (T[k].index === t.index - 1) first = false; if (T[k].index === t.index + 1) end = false; } if (first && t.s > st.s - .8 && t.s < edge) edge = t.s; if (end && t.s + 24 > st.s - .8 && t.s + 24 < edge) edge = t.s + 24; }
     if (any && !had) lv.rav = lv.cur - 4.5; if (here && !moving && st.route === 'ravine' && lv.still > .9) lv.rav = lv.cur; had = any; lv.y = lv.rav - lv.cur; lv.edge = edge; lv.show = clock - evAt < 8 ? smooth(1.5, 2.9, clock - evAt) : 1; U.uEdge.value.set(edge, lv.still);
   };
+  const phase = new WeakMap(), ground = s => world?.userData.heightAt?.(s) || 0; // senders beside the path: a puff when one winds up, a splat or a thud where the thing lands
   relight();
   return {
     group, sky, burst(kind, p) { burst.fire(burst.has(kind) ? kind : 'power', p.x, p.y, p.z); },
@@ -41,6 +42,7 @@ export async function buildAlive(scene, q = 'high') {
       const f = st.s - lastS, A = U.uPast.value; A[0].set(st.x, st.y); for (let i = 1; i < PAST; i++) { const a = past[i - 1], b = past[Math.min(i, PAST - 1)]; A[i].set(a[0] + (b[0] - a[0]) * (1 - f), a[1] + (b[1] - a[1]) * (1 - f)); }
       const g = Math.sin(clock * .23) * Math.sin(clock * .071 + 1.3); gust += (smooth(.55, .9, g) - gust) * (1 - Math.exp(-dt * 1.5)); U.uGust.value = gust; const rv = st.route === 'ravine' ? 1 : 0; U.uRavine.value += (rv - U.uRavine.value) * (1 - Math.exp(-dt * 2.2));
       if (camera) { const e = camera.matrixWorld.elements; U.uSide.value = smooth(.22, .82, e[8]); view.copy(U.uSun.value).transformDirection(camera.matrixWorldInverse); fogData[0] = view.x; fogData[1] = view.y; fogData[2] = view.z; fogData[3] = 1; up.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); fogData[8] = up.x; fogData[9] = up.y; fogData[10] = up.z; fogData[11] = camera.position.y; fogData[15] = camera.position.x + 80 * U.uSide.value; fogData[7] = .10 + .26 * U.uRavine.value + .10 * U.uNight.value; }
+      if (st.actors) for (let i = 0; i < st.actors.length; i++) { const a = st.actors[i], was = phase.get(a); if (was === a.phase) continue; phase.set(a, a.phase); if (a.phase === 2 && a.act === 'send' || a.phase === 2 && was === 1) burst.fire('puff', a.x, a.y + ground(a.s), -a.s); else if (a.phase === 4 && a.act === 'send' && a.o) { const fr = a.kind.charCodeAt(0) === 115 && a.kind.charCodeAt(1) === 112; burst.fire(fr ? 'splat' : 'thud', a.o.x, (a.o.y || 0) + ground(a.o.s), -a.o.s, fr && season > 2.5); } }
       levels(dt, st); water.update(dt, st, lv); aura.update(dt, st, clock); living.update(clock, st, scene); burst.flush();
     },
   };
