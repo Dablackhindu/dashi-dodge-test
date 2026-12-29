@@ -2,8 +2,8 @@
 import './bend.js';
 import * as THREE from 'three';
 import { Sim, STEP, KINDS, obS, SKILLS, GAUNTLETS, TILE } from './sim.js';
-import { bus, emit } from './bus.js'; import { createSave } from './save.js'; import { createCamera } from './camera.js'; import { createInput } from './input.js'; import { createHud } from './hud.js'; import { createPost } from './post.js';
-import { placeholderWorld, placeholderChef, makeThing } from './placeholders.js';
+import { bus, emit } from './bus.js'; import { createSave, firstPicture } from './save.js'; import { createCamera } from './camera.js'; import { createInput } from './input.js'; import { createHud } from './hud.js'; import { createPost } from './post.js';
+import { placeholderWorld, placeholderChef, makeThing } from './placeholders.js'; import { lite, liteDone } from './lite.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wait = ms => new Promise(r => setTimeout(r, ms));
 const optional = async (name, f) => { try { return await f(await import(`./${name}.js`)); } catch (e) { console.warn(`[game] ${name}.js is not ready, using a stand-in: ${e.message}`); return null; } };
 const POWER_SAYS = { magnet: ['Magnet', 'Coins come to you'], shield: ['Shield', 'Takes one hit'], dash: ['Dash', 'Smash through anything'], slow: ['Slow time', ''], multi: ['More coins', 'Each one counts extra'], fortune: ['Lucky fortune', 'A handful of coins'], purge: ['Clean sweep', 'The path ahead is clear'], cat: ['Lucky cat', 'The next hit costs one year again'] };
@@ -17,12 +17,15 @@ function coinField(scene, model, max) {
 }
 
 export async function main() {
-  const opt = new URLSearchParams(location.search), test = opt.has('test'), save = createSave(), q = (opt.get('q') || save.data.quality) === 'low' ? 'low' : 'high';
+  const opt = new URLSearchParams(location.search), test = opt.has('test'), save = createSave(), q = (opt.get('q') || (save.data.picked || save.data.quality === 'low' ? save.data.quality : firstPicture())) === 'low' ? 'low' : 'high'; lite(q);
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1; renderer.info.autoReset = false; document.body.prepend(renderer.domElement);
   const scene = new THREE.Scene(), hud = createHud(), input = createInput(), rig = createCamera(innerWidth / innerHeight), camera = rig.camera; scene.userData.renderer = renderer; scene.userData.camera = camera;
   const post = createPost(renderer, scene, camera, q);
-  const size = () => { const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = q === 'low' ? Math.min(1, 1080 / h) : clamp(devicePixelRatio, 1, 2); renderer.setPixelRatio(pr); renderer.setSize(w, h); post.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); }; addEventListener('resize', size); size();
+  // Full resolution first. If more than 2 in 100 frames of a run came late, the next run starts a little smaller: the change happens at the restart, never during a run.
+  const pace = { n: 0, late: 0, scale: 1 };
+  const size = () => { const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = q === 'low' ? Math.min(1, 1080 / h) : clamp(devicePixelRatio, 1, 2) * pace.scale; renderer.setPixelRatio(pr); renderer.setSize(w, h); post.setSize(w, h, pr); camera.aspect = w / h; camera.updateProjectionMatrix(); }; addEventListener('resize', size); size();
+  const ease = () => { if (q === 'high' && pace.n > 900 && pace.late > pace.n * 0.02 && pace.scale > 0.6) { pace.scale = Math.max(0.6, pace.scale * 0.85); size(); } pace.n = pace.late = 0; };
   hud.loading('Sweeping the steps\u2026');
   const load = (n, f) => opt.has('bare') ? null : optional(n, f);
   const [world, chef, alive] = await Promise.all([load('world', m => m.buildWorld(scene, q)), load('chef', m => m.loadChef()), load('alive', m => m.buildAlive(scene, q))]).then(([w, c, a]) => [w || placeholderWorld(scene), c || placeholderChef(), a]), standIn = !!chef.stub;
@@ -41,12 +44,14 @@ export async function main() {
     const back = 1 - rig.view.k; if (gone > 0 && r.type === 2) y += (gone * gone * 1.3 + gone) * back; else if (gone > 0 && r.type === 3) y -= Math.min(3.4, gone * 1.1); o.position.set(r.x, y, -obS(r, state.s)); if (k < 1) o.scale.setScalar(Math.max(0.001, k * k * (3 - 2 * k))); } else if (r.k !== undefined) o.position.set(r.x, r.y, -r.s); else { o.position.set(r.x, r.y + Math.sin(t * 2.6 + r.s) * 0.09, -r.s); o.rotation.y = t * 1.7; } };
 
   // ---- shared state ----
-  const state = { s: 0, x: 0, y: 0, vy: 0, lane: 0, speed: 8, action: 'run', clip: 'run', clipT: 0, airT: 0, lean: 0, age: 25, stage: 'young', counter: 0, score: 0, xp: 0, coins: 0, meter: 0, streak: 0, powers: null, tiles: null, obstacles: null, coinsLive: null, season: 0, route: 'corridor', mode: 'title', time: 0, daytime: 0, camera, recover: 0, gauntlet: false, air: false, safe: false, event: null, fall: 0, view: rig.view, vault: null, landT: 99 };
+  const state = { s: 0, x: 0, y: 0, vy: 0, lane: 0, speed: 8, action: 'run', clip: 'run', clipT: 0, airT: 0, lean: 0, age: 25, stage: 'young', counter: 0, score: 0, xp: 0, coins: 0, meter: 0, streak: 0, powers: null, tiles: null, obstacles: null, coinsLive: null, season: 0, route: 'corridor', mode: 'title', time: 0, daytime: 0, camera, recover: 0, gauntlet: false, air: false, safe: false, event: null, body: chef.body || null, hips: chef.body || null, fall: 0, // body: his Hips where they are really drawn, fresh after chef.update; everything he wears hangs on it
+     view: rig.view, vault: null, landT: 99 };
   const fresh = {}, pos = new THREE.Vector3();
   let mode = 'title', acc = 0, clock = 0, slideX = 0, wash = 0, hurt = 0, grey = 0, dim = 0, runs = save.data.runs, was = 0, stride = 0, season = 0, dayK = 0, saidTime = -1, firstRun = !save.data.hints.done, taught = {}, lastS = 0, simDt = 0, expo = 1;
   const tell = (type, more) => emit(type, { x: state.x, y: state.y, s: state.s, ...more });
   const burst = (kind, x = state.x, y = state.y + 0.9, s = state.s) => { if (alive) safe('alive burst', () => alive.burst(kind, pos.set(x, y, -s))); };
   const teach = (k, html, ms) => { if (!firstRun || taught[k]) return; taught[k] = true; hud.hint(html, ms); };
+  hud.ontoll = p => tell('bellToll', { power: p }); input.bell = (x, y) => mode === 'play' && hud.screen === '' && hud.bell.hit(x, y);
   const sim = new Sim((type, v) => on[type]?.(v), give, back); sim.permanent = save.data.permanent;
   const on = {
     jump: () => tell('jump'), clip: c => tell('clip', { clip: c }), land: () => { tell('land'); burst('dust', state.x, 0.05); }, slide: () => tell('slide'), fall: () => tell('fall'), lane: d => tell('lane', { dir: d }),
@@ -58,8 +63,8 @@ export async function main() {
     age: n => tell('age', { age: sim.age, years: n }), stage: st => { tell('stage', { stage: st }); safe('chef', () => chef.setStage(st)); hud.stamp('stage'); hud.says(st === 'adult' ? 'Grown up' : 'Old master', st === 'adult' ? 'Some skills can no longer be learned' : 'Every metre pays the most now', 2200); burst('petals'); },
     gauntletStart: g => { tell('gauntletStart', { index: g }); hud.says('Gauntlet', 'Get through without a hit', 1700); }, gauntletClear: n => { tell('gauntletClear', { n }); hud.stamp('clear'); hud.says('Untouched', `The next hit costs ${n > 1 ? n + ' years' : 'a year'} less`, 1900); burst('gold'); }, gauntletFail: () => tell('gauntletFail'),
     shrine: () => { tell('shrine'); hud.shrine(sim, () => { sim.press('confirm'); if (sim.shrine.open) hud.shrine(sim, shrineClick); }); }, learn: id => { const kept = save.learn(id, SKILLS[id].keep); tell('learn', { id }); hud.stamp('learn'); hud.says(SKILLS[id].name, kept ? 'Yours for good now' : SKILLS[id].does, 2200); burst('gold'); },
-    meterFull: () => { tell('meterFull'); hud.stamp('meter'); teach('meter', 'The old bell tower is ready to fall. Press <kbd>E</kbd> and the path will change.', 5200); },
-    event: s => { tell('event', { at: s }); safe('world event', () => world.playEvent(s)); crashed = false; hud.says('The old bell tower is falling', 'The path will drop into the ravine', 3200, true); }, drop: () => { tell('drop'); rig.bump(0.8); burst('dust'); hud.says('Bamboo ravine', 'More coins, and half as much score again', 2000); }, climb: () => { tell('climb'); hud.says('Back on the steps', '', 1300); },
+    meterFull: () => { tell('meterFull'); hud.bellFull(input.device); teach('meter', input.device === 'touch' ? 'Bell full. Tap it to break the path.' : `Bell full. Press <kbd>${input.device === 'pad' ? 'Y' : 'E'}</kbd> to break the path.`, 5200); }, eventWait: () => tell('eventWait'),
+    event: s => { hud.unhint(); hud.bellFire(); tell('bellBurst'); tell('event', { at: s }); safe('world event', () => world.playEvent(s)); crashed = false; }, drop: () => { tell('drop'); rig.bump(0.8); burst('dust'); hud.says('Bamboo ravine', 'More coins, and half as much score again', 2000); }, climb: () => { tell('climb'); hud.says('Back on the steps', '', 1300); },
     view: side => { tell('view', { side }); if (side) teach('side', 'The view swings round. No lanes here: just jump and slide.', 4200); },
     gate: k => { tell('gate', { kind: k, boss: k === 'boss' }); if (k === 'boss') { hud.stamp('gate'); burst('petals'); } },
     grace: () => { tell('grace'); hud.says('A life well run', '', 2800); was = save.endRun(sim.score, sim.s); runs++; if (firstRun) { firstRun = false; save.data.hints.done = true; save.write(); } },
@@ -68,12 +73,12 @@ export async function main() {
   };
   const shrineClick = () => { sim.press('confirm'); if (sim.shrine.open) hud.shrine(sim, shrineClick); };
   const seedNext = () => 1000 + runs * 7919;
-  const again = () => { mode = 'play'; input.clear(); sim.start(seedNext()); sim.input(); };
+  const again = () => { ease(); mode = 'play'; input.clear(); sim.start(seedNext()); sim.input(); };
   const toTitle = () => { mode = 'title'; sim.reset(seedNext(), false, 'title'); season = dayK = 0; wash = 1; safe('chef', () => chef.setStage('young')); hud.clear(); hud.show('title'); hud.ready(save.data.best); fill(1); };
   const setMuted = m => { muted = m; save.set('muted', m); audio?.setMuted(m); };
   const pause = (at = 0) => { if (mode !== 'play' || sim.mode === 'summary') return; mode = 'pause'; input.clear(); menu(at); };
   const resume = () => { mode = 'play'; input.clear(); if (sim.shrine.open) hud.shrine(sim, shrineClick); else hud.show(null); };
-  const menu = at => hud.pause([['Carry on', resume], ['Start again', again], [muted ? 'Sound: off' : 'Sound: on', () => { setMuted(!muted); menu(2); }], [q === 'high' ? 'Picture: best' : 'Picture: faster', () => { save.set('quality', q === 'high' ? 'low' : 'high'); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u; }], ['Back to the title', toTitle]], at);
+  const menu = at => hud.pause([['Carry on', resume], ['Start again', again], [muted ? 'Sound: off' : 'Sound: on', () => { setMuted(!muted); menu(2); }], [q === 'high' ? 'Picture: best' : 'Picture: faster', () => { save.data.picked = true; save.set('quality', q === 'high' ? 'low' : 'high'); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u; }], ['Back to the title', toTitle]], at);
   if (!test) { addEventListener('blur', () => pause()); document.addEventListener('visibilitychange', () => document.hidden && pause()); }
   addEventListener('pointerdown', e => { if (sim.mode === 'summary') sim.held = true; });
 
@@ -104,12 +109,12 @@ export async function main() {
   // the safe second is a soft warm pulse on him, never a blink; in the side view his edge light is stronger, most in the air
   let halo = 0, edge = 0.3; const glow = dt => {
     const u = chef.uniforms; if (!u?.uFlash) return; const safeNow = sim.inv > 0.05 && mode === 'play' && !sim.has('dash') ? 0.16 + 0.12 * Math.sin(clock * 11) : 0, k = Math.min(1, dt * 8);
-    halo += (safeNow - halo) * k; edge += (0.3 + rig.view.k * (state.air ? 1.0 : 0.45) - edge) * k; u.uFlash.value = Math.max(u.uFlash.value, halo); u.uRim.value = edge;
+    halo += (safeNow - halo) * k; edge += (0.3 + rig.view.k * (state.air ? 1.5 : 0.6) - edge) * k; u.uFlash.value = Math.max(u.uFlash.value, halo); u.uRim.value = edge;
   };
   let crashed = true;
   const frame = (dt, draw = true) => {
     dt = clamp(dt, 0, 0.1); clock += dt; input.drain(word); const t0 = sim.t;
-    if (mode !== 'pause') { acc += dt; let n = 0; while (acc >= STEP && mode !== 'pause' && n++ < 14) { const m = sim.mode; sim.step(STEP); acc -= STEP; if (m === 'summary' && sim.mode === 'run') break; } if (n >= 14) acc = 0; }
+    if (mode !== 'pause') { acc += dt; let n = 0; while (acc >= STEP && mode !== 'pause' && n++ < 14) { const m = sim.mode; sim.step(STEP); acc -= STEP; if (m === 'summary' && sim.mode === 'run') { ease(); break; } } if (n >= 14) acc = 0; }
     simDt = mode === 'pause' ? 0 : Math.max(0, sim.t - t0); if (simDt > 0.2) simDt = 0;
     slideX *= Math.exp(-dt * 14); if (Math.abs(slideX) < 0.01) slideX = 0;
     const moved = fill(mode === 'pause' ? 1 : acc / STEP), side = simDt > 0 ? clamp(moved / simDt / 14, -1, 1) : 0; state.lean += (side * 8 - state.lean) * (1 - Math.exp(-dt * 18));
@@ -118,14 +123,14 @@ export async function main() {
       coach(); const to = seasonFor(); season += clamp(to - season, -dt * 0.6, dt * 0.6); dayK += clamp(sim.daytime - dayK, -dt * 0.5, dt * 0.5);
       if (sim.shrine.open !== (hud.screen === 'shrine')) { if (sim.shrine.open) hud.shrine(sim, shrineClick); else hud.show(null); } if (sim.mode === 'summary') hud.left(sim.left, sim.held);
     }
-    light(); hud.update(sim); const fell = state.fall; state.fall = sim.ev.on && !sim.ev.leapt ? world.eventTime ?? sim.ev.t : 0; if (fell <= 0 && state.fall > 0) tell('towerFall'); if (!crashed && state.fall > 1.3) { crashed = true; rig.bump(1); tell('crash'); }
+    light(); hud.update(sim); if (mode === 'play') hud.bell.update(dt, sim, input.device, draw); const fell = state.fall; state.fall = sim.ev.on && !sim.ev.leapt ? world.eventTime ?? sim.ev.t : 0; if (fell <= 0 && state.fall > 0) tell('towerFall'); if (!crashed && state.fall > 1.42) { crashed = true; rig.bump(1); tell('crash'); }
     if (mode === 'title') rig.title(clock, state); else if (mode === 'play') rig.update(dt, state, sim);
     const L = sim.obs.live, P = sim.picks.live, M = sim.marks.live; for (let i = 0; i < L.length; i++) put(L[i], clock); for (let i = 0; i < P.length; i++) put(P[i], clock); for (let i = 0; i < M.length; i++) put(M[i], clock); coins.update(sim.coins.live, clock, world.heightAt);
     chef.object.position.set(state.x, state.y, -state.s); chef.object.visible = true;
     if (mode !== 'pause') { safe('chef', () => chef.update(simDt, state)); glow(dt); safe('world', () => world.update(simDt, state)); if (alive) safe('alive', () => alive.update(simDt, state, camera)); } if (audio) safe('audio', () => audio.update(dt, state));
     wash = Math.max(0, wash - dt * 1.8); hurt = Math.max(0, hurt - dt * 2.4); grey += ((sim.mode === 'grace' || sim.mode === 'summary' ? 1 : 0) - grey) * Math.min(1, dt * 1.5); dim += ((mode === 'pause' ? 1 : 0) - dim) * Math.min(1, dt * 9);
     const f = post.finish; f.wash.value = wash * wash; f.hurt.value = hurt; f.grey.value = grey; f.dim.value = dim; f.time.value = clock; // snow and open water throw back a lot of light, so the picture is held down there and the chef never drowns in it
-    const cold = clamp((season - 2.1) / 0.9, 0, 1), wet = sim.route === 'ravine' ? 1 : 0; expo += ((1 - 0.12 * cold) * (1 - 0.16 * wet) - expo) * Math.min(1, dt * 2.5); renderer.toneMappingExposure = expo; post.bloom.strength = 0.3 - 0.17 * cold - 0.06 * wet;
+    const cold = clamp((season - 2.1) / 0.9, 0, 1), wet = sim.route === 'ravine' ? 1 : 0; expo += ((1 + 0.1 * cold) * (1 - 0.16 * wet) - expo) * Math.min(1, dt * 2.5); renderer.toneMappingExposure = expo; { const night = alive?.U?.uNight.value || 0; post.bloom.threshold = 1.9 - 0.8 * night; post.bloom.strength = 0.3 - 0.1 * cold * (1 - night); } // by day only lanterns, powers and true highlights glow
     if (!draw) return; renderer.info.reset(); post.render(dt);
   };
   const model = spawn('coin_dashi', false), coins = coinField(scene, model, sim.coins.all.length); release(model);
@@ -146,9 +151,9 @@ export async function main() {
     { const shy = []; scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !o.isLight) { shy.push([o, o.visible, o.frustumCulled, o.count, o.geometry?.instanceCount]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; if (o.geometry?.isInstancedBufferGeometry && !o.geometry.instanceCount) o.geometry.instanceCount = 1; } else if (!o.isLight && !o.visible) { shy.push([o, false]); o.visible = true; } }); renderer.info.reset(); post.render(0.016); for (const [o, v, c, n, i] of shy) { o.visible = v; if (c !== undefined) o.frustumCulled = c; if (n !== undefined) o.count = n; if (i !== undefined) o.geometry.instanceCount = i; } }
     for (const o of held) release(o); season = dayK = 0; safe('chef', () => chef.setStage('young')); sim.reset(seedNext(), false, 'title'); light(true); shot(); shot();
   };
-  chef.preload?.(renderer); await warm(); await hud.warm(sim); toTitle(); wash = 0; if (mode === 'title') rig.title(0, state);
-  const api = window.__game = { ready: true, THREE, Sim, STEP, TILE, GAUNTLETS, sim, state, input, rig, camera, scene, renderer, post, world, chef, alive, audio, hud, save, frame, again, pause, resume, toTitle, light, manual: opt.has('manual'), broken, missing, frames: [], slow: [], get mode() { return mode; }, get season() { return season; }, set look([a, b]) { season = a; dayK = b; } };
+  chef.preload?.(renderer); await warm(); await hud.warm(sim); await audio?.unpacked; liteDone(); toTitle(); wash = 0; if (mode === 'title') rig.title(0, state);
+  const api = window.__game = { ready: true, THREE, Sim, STEP, TILE, GAUNTLETS, sim, state, input, rig, camera, scene, renderer, post, world, chef, alive, audio, hud, save, frame, again, pause, resume, toTitle, light, manual: opt.has('manual'), broken, missing, frames: [], slow: [], pace, get mode() { return mode; }, get season() { return season; }, set look([a, b]) { season = a; dayK = b; } };
   let last = null;
-  renderer.setAnimationLoop(ts => { const dt = last === null ? 0 : (ts - last) / 1000; last = ts; if (api.manual) return; if (api.record) { api.frames.push(ts); if (dt > 0.034) api.slow.push([Math.round(dt * 1000), Math.round(sim.s), sim.mode, Math.round(api.cost || 0)]); } api.onframe?.(); const a = performance.now(); frame(dt); api.cost = performance.now() - a; });
+  renderer.setAnimationLoop(ts => { const dt = last === null ? 0 : (ts - last) / 1000; last = ts; if (api.manual) return; if (api.record) { api.frames.push(ts); if (dt > 0.034) api.slow.push([Math.round(dt * 1000), Math.round(sim.s), sim.mode, Math.round(api.cost || 0)]); } api.onframe?.(); if (mode === 'play' && dt < 0.3) { pace.n++; if (dt > 0.025) pace.late++; } const a = performance.now(); frame(dt); api.cost = performance.now() - a; });
   return api;
 }

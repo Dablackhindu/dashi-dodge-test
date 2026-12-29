@@ -26,13 +26,14 @@ const AIR = { leap: { t: 1.25, h: 3.4 }, jump: { t: .7, h: 2.5 } };
 const WOB = [{ t: .5, bank: 13, w: .55 }, { t: .85, bank: 22, w: .8 }, { t: 1.3, bank: 34, w: 1 }];
 const STAGES = ['young', 'adult', 'old'];
 
+// The maps are 4096. src/lite.js halves them for the faster picture by wrapping loadAsync, so keep loading through loadAsync.
 export async function loadChef() {
   const tl = new THREE.TextureLoader(), tex = (f, srgb) => tl.loadAsync(url(f)).then(t => { t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
   const [g, nm, seams, ...maps] = await Promise.all([new GLTFLoader().loadAsync(url('chef.glb')), tex('chef_normal.webp'), tex('chef_seams.webp'), ...STAGES.flatMap(s => [tex(`chef_${s}.webp`, true), tex(`chef_${s}_orm.webp`)])]);
   const meta = JSON.parse(g.scene.userData.chef), object = new THREE.Group(), body = g.scene, B = {}; object.name = 'chef'; object.add(body); body.rotation.order = 'YXZ';
   let skin; body.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isSkinnedMesh) skin = o; });
   // --- one material for all ages; the maps swap, nothing recompiles
-  const mat = new THREE.MeshStandardMaterial({ normalMap: nm, metalness: 1, roughness: 1, aoMapIntensity: 1, side: THREE.FrontSide }); mat.name = 'chef';
+  const mat = new THREE.MeshStandardMaterial({ normalMap: nm, metalness: 1, roughness: 1, aoMapIntensity: 1, side: THREE.FrontSide }); mat.name = 'chef'; mat.normalScale.set(1, -1);  // the map follows the glTF green direction, uv here runs down
   const uni = { uSeams: { value: seams }, uCount: { value: 0 }, uGrow: { value: 1 }, uGlow: { value: 0 }, uRim: { value: .3 }, uRimCol: { value: new THREE.Color(1, .86, .74) }, uFlash: { value: 0 } };
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, uni);
@@ -66,14 +67,14 @@ export async function loadChef() {
   // --- layers: gait underneath, one or two one-shot moves fading over it
   const lay = [0, 1, 2].map(() => ({ n: '', t: 0, w: 0, to: 0, k: 10 })); let top = null;
   function play(n, at, fade) {
-    if (landed && move && J.layer && J.layer.w > .5) fade = Math.max(fade, .11);          // breaking out of a recovery
+    if (was.t < .02) fade = .02;
     if (top && top.n === n && top.to === 1 && at === undefined) return top; for (const l of lay) { l.to = 0; l.k = 1 / fade; }
     let l = lay.find(l => l.n === n) || lay.reduce((a, b) => b.w < a.w ? b : a); if (l.n !== n) { l.n = n; l.w = 0; } l.t = at || 0; l.to = 1; l.k = 1 / fade; return top = l;
   }
   const drop = fade => { if (top) { for (const l of lay) { l.to = 0; l.k = 1 / fade; } top = null; } };
   const step = { x: 0, y: 0, s: 0, foot: 'left' };
   let phase = 0, prev = '', prevClip = '', prevAir = 0, prevClipT = 0, move = null, mv = null, landed = false, landT = 0, u = 0, H = 2.5, airLen = .7, px = null, vx = 0, lean = 0, leanV = 0, yaw = 0, wob = -1, wobT = 9, queued = -1, side = 1, near = 0, deaths = -1, grow = 1, glow = 0, slideT = 0, walkOld = 0, stoop = 0, brake = 0, spine = 0, flash = 0, turn = {}, hitting = false, idleBreath = 0, kick = 0;
-  const palm = new THREE.Vector3(), tv2 = new THREE.Vector3(), bq = new THREE.Quaternion(), legLen = (B.LeftLeg.position.length() + B.LeftFoot.position.length()) * .01; let broke = false, tuckB = 0, shift = 0, sink = 0, vyWas = 0, jolt = 0, foot = 0, hist = 0, count = 0, lastS = 0; const TIP = [[B.LeftToeBase, .032], [B.RightToeBase, .032], [B.LeftFoot, .075], [B.RightFoot, .075], [B.LeftHand, .03], [B.RightHand, .03]];
+  const hips = new THREE.Vector3(), palm = new THREE.Vector3(), tv2 = new THREE.Vector3(), bq = new THREE.Quaternion(), legLen = (B.LeftLeg.position.length() + B.LeftFoot.position.length()) * .01; let tuckB = 0, shift = 0, sink = 0, vyWas = 0, jolt = 0, foot = 0, hist = 0, count = 0, lastS = 0; const TIP = [[B.LeftToeBase, .032], [B.RightToeBase, .032], [B.LeftFoot, .075], [B.RightFoot, .075], [B.LeftHand, .03], [B.RightHand, .03]];
   const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), ax = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }, hq = new THREE.Quaternion(), va = new THREE.Vector3();
   const chain = { Spine02: ['Hips'], Spine: ['Hips', 'Spine02', 'Spine01'], neck: ['Hips', 'Spine02', 'Spine01', 'Spine'], Head: ['Hips', 'Spine02', 'Spine01', 'Spine', 'neck'] };
   // turn a bone about the chef's own axes (x = nod forward, z = bank, y = twist) whatever the bone's rest direction is
@@ -87,10 +88,21 @@ export async function loadChef() {
   const relAt = T => { const r = meta[move].rel, f = clamp(T * 30, 0, r.length - 1), i = Math.min(r.length - 2, Math.floor(f)); return r[i] + (r[i + 1] - r[i]) * (f - i); };
   // how far the picture sits ahead of the game's own position (never more than slip)
   function ahead(t, s) { const k = mv.slip || 0; if (!k || J.t0 > 8) return 0; if (t < J.t0) return k * smooth(t, J.t0 - .2, J.t0); if (t > J.t1) return -k * (1 - smooth(t, J.t1, J.t1 + .28)); return clamp(relAt(marks.at(t)) - (s - J.at), -k * 1.6, k * 1.6); }
+  // breaking out of a recovery: hold the last pose shown and ease from it into the new one, so nothing jumps however far apart they are
+  const all = Object.values(B).filter(b => b !== B.head_end && b !== B.headfront), was = { q: all.map(() => new THREE.Quaternion()), to: all.map(() => new THREE.Quaternion()), hip: new THREE.Vector3(), y: 0, up: 0, z: 0, t: 9, len: .2, push: 0 };
+  let partWas = -1, ease = 0;
+  const raw = all.map(b => b.quaternion.clone()), rawHip = B.Hips.position.clone();
+  function hold(len) { all.forEach((b, i) => { was.q[i].copy(b.quaternion); was.to[i].copy(b.quaternion); }); was.hip.copy(B.Hips.position); was.y = body.position.y; was.up = object.position.y; was.z = shift; was.t = 0; was.len = len; was.push = 0; }
+  // turn from a towards q, always round the same side: last remembers which, or a near half-turn would flip over midway
+  function arcTurn(a, last, q, k) {
+    if (last.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last.copy(q); const c = clamp(a.dot(q), -1, 1), th = Math.acos(c), s = Math.sin(th); let u = 1 - k, v = k; if (s > .02) { u = Math.sin(u * th) / s; v = Math.sin(v * th) / s; }
+    q.set(a.x * u + q.x * v, a.y * u + q.y * v, a.z * u + q.z * v, a.w * u + q.w * v).normalize();
+  }
   function takeoff(st) {
+    if (landed && move && J.layer && J.layer.w > .15) hold(.22);
     const a = st.action === 'leap' || st.clip === 'leap' ? AIR.leap : AIR.jump, v = Math.max(3, st.speed || 0), at0 = st.airT || 0, ob = a === AIR.jump && st.vault && st.vault.top > 0 ? st.vault : null; let tp = 0;
     H = st.airH || a.h; airLen = st.airLen || a.t; u = 0; J.s0 = (st.s || 0) - v * at0; J.v = v; J.x0 = st.x || 0; J.t0 = J.t1 = 9; J.feet = -1; J.ob = !!ob; if (ob) { J.front = ob.s - ob.depth / 2; J.back = ob.s + ob.depth / 2; J.top = ob.top; }
-    const was = top?.n; move = pick(st.clip); if (MOVES[move].edge) { if (ob) { J.at = Math.min(ob.s, J.front + MOVES[move].edge); tp = (J.at - J.s0) / v; } if (!ob || tp < .13 || tp > .57) move = pick('jump'); } if (move === was && MOVES[move].spin === 1) move = pick('jump');
+    const last = top?.n; move = pick(st.clip); if (MOVES[move].edge) { if (ob) { J.at = Math.min(ob.s, J.front + MOVES[move].edge); tp = (J.at - J.s0) / v; } if (!ob || tp < .13 || tp > .57) move = pick('jump'); } if (move === last && MOVES[move].spin === 1) move = pick('jump');
     mv = MOVES[move]; const m = meta[move], k = mv.slip || 0; for (const h of arm) h.on = false; J.real = !(mv.edge || mv.ride && a === AIR.jump);
     marks.clear(); marks.add(0, Math.max(0, m.takeoff - .1)); marks.add(.07, m.takeoff);
     if (mv.edge) for (let i = 0; i < 4; i++) { const T = m.hold[0] + (m.hold[1] - m.hold[0]) * i / 3; marks.add(Math.max(.11, tp + (relAt(T) + k * (i / 1.5 - 1)) / v), T); }
@@ -128,12 +140,12 @@ export async function loadChef() {
     } else if (move) {
       if (!landed) { landed = true; landT = 0; J.t = airLen; if (mv.roll && J.t0 < 9) J.at = (st.s || 0) - relAt(marks.at(airLen)) + mv.slip; if (!mv.roll) kick = .5; if (queued >= 0) { wobble(queued); queued = -1; } }
       landT += dt; J.t = airLen + landT; if (J.layer && J.layer.n === move) J.layer.t = marks.at(J.t); if (top && top === J.layer && J.t > J.end - mv.out) drop(mv.out);
-      const veer = Math.abs(x - (px ?? x)) > 2.5 * dt && Math.abs(x - J.x0) > .02; if (veer && top === J.layer) drop(.13);       // a lane change ends the recovery at once
-      broke = J.layer && J.layer.w > .5; if (act === 'slide' || act === 'hit' || !J.layer || J.layer.n !== move || (!top && J.layer.w <= .001)) { move = null; J.layer = null; }
+      const veer = Math.abs(x - (px ?? x)) > 2.5 * dt && Math.abs(x - J.x0) > .02; if (veer && top === J.layer) { hold(.22); drop(.02); }       // a lane change ends the recovery at once
+      if (act === 'slide' || (act === 'hit' && J.layer && J.layer.w > .15)) hold(act === 'slide' ? .16 : .12); if (act === 'slide' || act === 'hit' || !J.layer || J.layer.n !== move || (!top && J.layer.w <= .001)) { move = null; J.layer = null; }
     }
-    if (!move) { J.feet = -1; if (act !== 'slide') broke = false; }
+    if (!move) J.feet = -1;
     if (act === 'slide') {
-      const s = meta.Slide; if (prev !== 'slide' || (st.clipT ?? 1) < prevClipT - .2 && prevClip === 'slide') { slideT = 0; play('Slide', prev === 'fall' ? .36 : .2, broke ? .11 : .06); } slideT += dt;
+      const s = meta.Slide; if (prev !== 'slide' || (st.clipT ?? 1) < prevClipT - .2 && prevClip === 'slide') { slideT = 0; if (was.t > .02 && prev !== 'slide') hold(.13); play('Slide', prev === 'fall' ? .36 : .2, was.t < .02 ? .02 : .06); } slideT += dt;
       if (top && top.n === 'Slide') { const a = slideT / .1, lo = s.low[0], hi = s.low[1]; top.t = slideT < .1 ? .2 + (lo - .2) * a : lo + Math.min(1, (slideT - .1) / .7) * (hi - lo); }
     } else if (top && top.n === 'Slide') { slideT += dt; top.t += dt * 2.3; if (top.t > meta.Slide.low[1] + .3) { phase = meta.Slide.phase; drop(.16); } }
     if (act === 'hit' && !hitting) { hitting = true; play('Stumble', .12, .05); wobble(2); }
@@ -147,7 +159,7 @@ export async function loadChef() {
     const gw = (1 - w1), gr = w1 * (1 - w2), gs = w1 * w2 * (1 - w3), gd = w1 * w2 * w3, M = meta;
     const pace = gw * M.Walk.pace + gr * M.Run.pace + gs * M.Sprint.pace + gd * M.Dash.pace, cyc = gw * M.Walk.dur + (1 - gw) * M.Run.dur;
     const rate = speed / Math.max(.1, pace) / cyc; phase = (phase + Math.min(rate, 2.9) * dt) % 1; object.userData.slip = Math.max(0, rate - 2.9) * pace * cyc;
-    { const f = Math.floor((phase - M.Dash.left + 1.03) * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
+    { const f = Math.floor((phase - M.Dash.left + 1.03) % 1 * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
     for (const n of names) W[n] = 0;
     let over = 0; for (const l of lay) { if (!l.n) continue; l.w = clamp(l.w + Math.sign(l.to - l.w) * l.k * dt, 0, 1); if (l.w <= 0 && !l.to) { l.n = ''; continue; } }
     for (const l of lay) if (l.n) over += smooth(l.w, 0, 1); const fit = over > 1 ? 1 / over : 1, under = Math.max(0, 1 - over);
@@ -160,7 +172,8 @@ export async function loadChef() {
     for (const l of lay) if (l.n) { T[l.n] = clamp(l.t, 0, dur(l.n)); W[l.n] = Math.max(W[l.n], smooth(l.w, 0, 1) * fit); }
     // near-miss wobble: upper body reels while the legs keep running
     let bank = 0; if (wob >= 0) { wobT += dt; const c = WOB[wob], k = wobT / c.t; if (k >= 1) wob = -1; else { const e = Math.sin(Math.min(1, k * 4) * Math.PI / 2) * (1 - smooth(k, .45, 1)); T.Reel = .1 + wobT * 1.15; W.Reel = e * c.w; bank = side * c.bank * e * Math.cos(k * Math.PI * (1.6 + wob * .5)); } }
-    for (const n of names) { const a = A[n]; a.enabled = true; a.time = T[n]; a.setEffectiveWeight(W[n]); } mixer.update(0);
+    for (const n of names) { const a = A[n]; a.enabled = true; a.time = T[n]; a.setEffectiveWeight(W[n]); } for (let i = 0; i < all.length; i++) all[i].quaternion.copy(raw[i]); B.Hips.position.copy(rawHip);   // the mixer skips a bone whose value has not changed, so give it back its own last pose, not the finished one
+    mixer.update(0); for (let i = 0; i < all.length; i++) raw[i].copy(all[i].quaternion); rawHip.copy(B.Hips.position);
     // ---- body language on top
     if (px === null || Math.abs(x - px) > 2) px = x; const v = dt > 0 ? (x - px) / dt : 0; px = x; vx = damp(vx, v, 30, dt);
     const spinning = top && move && mv?.spin ? mv.spin * top.w : 0, want = clamp((st.lean != null && st.lean !== 0 ? st.lean : clamp(vx / 20, -1, 1) * 8) + bank * (1 - spinning * .8), -35, 35);
@@ -173,7 +186,8 @@ export async function loadChef() {
     nudge('Spine02', 'x', (sk * 13 + kick * 7 * (1 - spinning)) * D2R); nudge('Spine', 'x', sk * 13 * D2R); nudge('neck', 'x', -sk * 6 * D2R); nudge('Head', 'x', -sk * 13 * D2R);
     // ---- place him. Vaults, side flips and the dive ride just high enough; stride jumps and leaps follow the game's arc (the clip already lifts the hips, so that much is taken off)
     const flying = move && air, rise = flying ? meta[move].rise : 0, fast = act === 'fall' ? Math.min(1, y / .6) : 1, lead = move && meta[move].hold ? ahead(J.t, st.s || 0) : 0;
-    shift = move ? lead : damp(shift, 0, 14, dt); const py = flying && !J.real ? rideAt(J.t) * fast : y * (1 - Math.min(.45, rise / H)); object.position.set(x, py, -(st.s || 0) - shift);
+    const part = move ? (J.t < J.t0 ? 0 : J.t > J.t1 ? 2 : 1) : -1; if (part !== partWas) { ease = part === 2 && mv.roll ? shift - lead : 0; partWas = part; } ease = damp(ease, 0, 14, dt);   // no step where the hands take or leave the ground
+    shift = move ? lead + ease : damp(shift, 0, 14, dt); const py = flying && !J.real ? rideAt(J.t) * fast : y * (1 - Math.min(.45, rise / H)); object.position.set(x, py, -(st.s || 0) - shift);
     body.position.y = 0; object.updateMatrixWorld(true); hint.set(0, 0, -1);
     if (move && mv.lift && landed && J.layer) {                                                    // straight back into the run: the legs catch him and the chest comes up, it never drops to the ground
       tv.setFromMatrixPosition(B.Head.matrixWorld); tv2.setFromMatrixPosition(B.Hips.matrixWorld); tv.sub(tv2).normalize(); const up = Math.max(0, .76 - tv2.y) * smooth(landT, 0, .08) * J.layer.w, miss = -.15 + 1.2 * smooth(landT, -.02, .2) - Math.asin(clamp(tv.y, -1, 1));
@@ -206,6 +220,11 @@ export async function loadChef() {
       if (want > 0) { const s = mv.roll ? 0 : J.top; if (J.t <= h.t0) h.x = tv.x; J.hold = Math.max(J.hold, want); palm.set(h.x, s + tv.y - lo + .004, -(J.at + h.off)); tv.lerp(palm, want); h.miss = reach(h.a, h.b, h.c, tv, hint); h.gap = lowest(h.c, h.pts) - s; }
       else if (landed && lo < (mv.clear || .015)) { tv.y += (mv.clear || .015) - lo; reach(h.a, h.b, h.c, tv, hint); }
     }
+    if (was.t < was.len) {
+      was.t += dt; const k = smooth(was.t, 0, was.len); for (let i = 0; i < all.length; i++) arcTurn(was.q[i], was.to[i], all[i].quaternion, k); B.Hips.position.lerpVectors(was.hip, tv.copy(B.Hips.position), k);
+      body.position.y = was.y + (body.position.y - was.y) * k; object.position.y = Math.max(object.position.y, was.up * (1 - k)); object.position.z = -(st.s || 0) - (was.z + (shift - was.z) * k); object.updateMatrixWorld(true);
+      let lo = 9; for (const l of leg) lo = Math.min(lo, lowest(l.c, l.pts), lowest(l.toe, l.tips)); for (const h of arm) lo = Math.min(lo, lowest(h.c, h.pts)); was.push = damp(was.push, Math.max(0, -lo), 16, dt); body.position.y += was.push * Math.min(1, (was.len - was.t) / .05 + .2); body.updateMatrixWorld(true);  // eased up off the paving, never shoved
+    }
     // ---- never let a blend push a foot or hand through the paving
     let dip = 0; const vy = st.vy || 0; jolt = damp(jolt, clamp((vy - vyWas) * .02, 0, .2), 25, dt); vyWas = vy;            // the board lags the body: it lifts as he drops and knocks on landing
     const rolling = move && mv.roll && landed; tuckB = damp(tuckB, move && mv.roll && J.layer && J.layer.t > .55 && J.layer.t < 1.30 ? 1 : 0, 14, dt);           // in the roll the board slides down to the small of his back and he goes over it
@@ -216,9 +235,11 @@ export async function loadChef() {
     { const c = st.deaths ?? st.counter ?? 0, s = st.s || 0; if (s < lastS - 50 && (st.age ?? 25) <= 25) hist = c; else if (c > count) hist += c - count; count = c; lastS = s; }   // winning a year back never unmends the armour
     const d = Math.min(9, hist); if (d !== deaths) { if (d > deaths && deaths >= 0) { grow = 0; glow = 1; } deaths = d; uni.uCount.value = d; } grow = Math.min(1, grow + dt * 1.1); glow = damp(glow, 0, 1.4, dt); uni.uGrow.value = grow; uni.uGlow.value = glow;
     if (beard.group.visible) beard.update(dt, speed, vx, st.vy || 0, B, object);
+    body.updateMatrixWorld(true); hips.setFromMatrixPosition(B.Hips.matrixWorld);
     prev = air ? (act === 'hit' ? 'air' : act) : act; prevClip = st.clip; prevAir = air ? airT : 0; prevClipT = st.clipT ?? 0;
   }
   readFeet(); setStage('adult');
-  return { object, steps: true, update, setStage, clips: g.animations.map(a => a.name), meta, bones: B, material: mat, gear, uniforms: uni, wobble,
+  // body: where his hips are in the world after each update. Hang anything that must stay on him (shield, glow, dust) on this, not on state.x/y/s
+  return { object, body: hips, steps: true, update, setStage, clips: g.animations.map(a => a.name), meta, bones: B, material: mat, gear, uniforms: uni, wobble,
     debug: { W, T, J, arm, leg, marks, rideAt, info: () => ({ move, landed, t: J.t, phase, lean, top: top?.n }) }, preload: r => { for (const t of [nm, seams, ...maps, ...gear.textures]) r.initTexture(t); } };
 }

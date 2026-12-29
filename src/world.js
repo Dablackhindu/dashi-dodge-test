@@ -11,22 +11,22 @@ const url = n => new URL(`../assets/world/${n}`, import.meta.url).href;
 const TILES = ['tile_steps_a', 'tile_steps_b', 'tile_steps_c', 'tile_ravine_a', 'tile_ravine_b'];
 const SCENERY = [...TILES, 'torii_a', 'lantern_stone', 'tree_blossom', 'tree_maple', 'bank_l', 'bank_r', 'wall_stone', 'rocks_moss', 'bamboo_clump'];
 const LOW = ['crate_fish', 'barrel_roll', 'basket_bamboo', 'pan_hot', 'board_knives', 'beam_noren', 'pole_bamboo', 'cart_noodle', 'lantern_fallen'];
-const THINGS = [...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small'];
+const THINGS = [...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'puddle_soy_old', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small'];
 const isRavine = k => k.charCodeAt(5) === 114;                    // tile_r...
 const BX = [5.35, 5.6, 7.4, 9, 12, 16, 21, 27, 34], BY = [-.03, 0, .14, .55, 1.9, 3.5, 5.2, 7.4, 9.6];
 const bankY = x => { x = Math.abs(x); if (x <= BX[0]) return 0; for (let i = 1; i < BX.length; i++) if (x < BX[i]) return lerp(BY[i - 1], BY[i], (x - BX[i - 1]) / (BX[i] - BX[i - 1])); return 9.6; };
 
 // ---------- light through the day: 0 golden morning, 1 clear noon, 2 rose dusk, 3 moonlit night ----------
 const DAY = [
-  { sun: [1.0, .80, .55], si: 4.4, dir: [.22, .64, -1], hor: [1.45, 1.02, .74], zen: [.62, .70, 1.02], low: [.62, .52, .38], fill: .85, fog: [1.0, .80, .62], near: 20, far: 150, env: .92, lamp: 1.6 },
-  { sun: [1.0, .94, .82], si: 4.8, dir: [.32, .95, -1], hor: [1.05, 1.16, 1.22], zen: [.42, .68, 1.15], low: [.52, .56, .40], fill: .8, fog: [.82, .90, .92], near: 34, far: 160, env: .95, lamp: .8 },
-  { sun: [1.0, .55, .38], si: 4.0, dir: [-.22, .46, -1], hor: [1.35, .66, .62], zen: [.46, .38, .82], low: [.46, .34, .36], fill: .75, fog: [.92, .56, .56], near: 18, far: 145, env: .88, lamp: 3.4 },
-  { sun: [.55, .70, 1.0], si: 2.0, dir: [.26, .80, -1], hor: [.26, .36, .62], zen: [.10, .16, .38], low: [.12, .16, .20], fill: .42, fog: [.15, .22, .40], near: 14, far: 140, env: .95, lamp: 6.0 },
+  { sun: [1.0, .80, .55], si: 7.2, dir: [.80, .88, -.72], glow: [.16, .44, -1], hor: [1.45, 1.02, .74], zen: [.62, .70, 1.02], low: [.62, .52, .38], fill: .85, fog: [1.0, .80, .62], near: 20, far: 150, env: .88, lamp: 1.6 },
+  { sun: [1.0, .94, .82], si: 7.4, dir: [.72, 1.15, -.62], glow: [.24, .70, -1], hor: [1.05, 1.16, 1.22], zen: [.42, .68, 1.15], low: [.52, .56, .40], fill: .8, fog: [.82, .90, .92], near: 34, far: 160, env: .88, lamp: 1.6 },
+  { sun: [1.0, .55, .38], si: 6.4, dir: [-.85, .66, -.72], glow: [-.13, .28, -1], hor: [1.35, .66, .62], zen: [.46, .38, .82], low: [.46, .34, .36], fill: .75, fog: [.92, .56, .56], near: 18, far: 145, env: .84, lamp: 3.4 },
+  { sun: [.55, .70, 1.0], si: 3.0, dir: [.75, 1.0, -.60], glow: [.2, .55, -1], hor: [.26, .36, .62], zen: [.10, .16, .38], low: [.12, .16, .20], fill: .42, fog: [.15, .22, .40], near: 14, far: 140, env: .90, lamp: 6.0 },
 ];
-const VEC = ['sun', 'dir', 'hor', 'zen', 'low', 'fog'], NUM = ['si', 'fill', 'near', 'far', 'env', 'lamp'];
+const VEC = ['sun', 'dir', 'glow', 'hor', 'zen', 'low', 'fog'], NUM = ['si', 'fill', 'near', 'far', 'env', 'lamp'];
 
 // ---------- one shader for all scenery: leaf shade, fallen petals and leaves, snow, season tint ----------
-const U = { tScatter: { value: null }, uPetal: { value: 1 }, uLeaf: { value: 0 }, uSnow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uSunDir: { value: new THREE.Vector3(.3, .6, -1).normalize() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uShade: { value: 1 }, uTime: { value: 0 }, uSeason: { value: 0 }, uLamp: { value: 1 }, uShow: { value: 1 }, uBare: { value: new THREE.Vector3(0, 0, 0) } };
+const U = { tScatter: { value: null }, tDetail: { value: null }, tMoss: { value: null }, tSky: { value: null }, uPetal: { value: 1 }, uLeaf: { value: 0 }, uSnow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uSunDir: { value: new THREE.Vector3(.3, .6, -1).normalize() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uShade: { value: 1 }, uTime: { value: 0 }, uSeason: { value: 0 }, uLamp: { value: 1 }, uShow: { value: 1 }, uBare: { value: new THREE.Vector3(0, 0, 0) } };
 const VERT = `varying vec3 vWp; varying vec3 vWn;`;
 const WPOS = `{ vec4 q=vec4(transformed,1.); vec3 wn=objectNormal;
 #ifdef USE_BATCHING
@@ -36,16 +36,20 @@ q=batchingMatrix*q; wn=mat3(batchingMatrix)*wn;
 q=instanceMatrix*q; wn=mat3(instanceMatrix)*wn;
 #endif
 vWp=(modelMatrix*q).xyz; vWn=normalize(mat3(modelMatrix)*wn); }`;
-const FRAG = `varying vec3 vWp; varying vec3 vWn; uniform sampler2D tScatter; uniform float uPetal,uLeaf,uSnow,uShade,uTime,uShow; uniform vec3 uTint,uSunDir,uSunCol; float gSnow; float gLit;
+const FRAG = `varying vec3 vWp; varying vec3 vWn; uniform sampler2D tScatter; uniform float uPetal,uLeaf,uSnow,uShade,uTime,uShow; uniform vec3 uTint,uSunDir,uSunCol; uniform sampler2D tDetail,tMoss,tSky; float gSnow; float gLit; float gWet; float gStone;
 float leafShade(vec3 w){ vec2 p=w.xz-uSunDir.xz/max(uSunDir.y,.2)*w.y; vec2 a=vec2(sin(uTime*.7+p.y*.15),cos(uTime*.53+p.x*.2))*.05;
-  float s=texture2D(tScatter,(p+a)*.071).b*.72+texture2D(tScatter,(p.yx-a)*.123+.37).b*.42; return mix(1.,1.-smoothstep(.36,.60,s)*.88,uShade); }`;
+  float s=texture2D(tScatter,(p+a)*.071).b*.72+texture2D(tScatter,(p.yx-a)*.123+.37).b*.42; return mix(1.,1.-smoothstep(.44,.60,s)*.62,uShade); }`;
 const GROUND = (o) => `{
   ${o.rock ? 'diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(1.06,1.02,.92)*1.25,.72*(1.-smoothstep(.0,.03,diffuseColor.g-diffuseColor.r)));' : ''}
   float up=clamp(vWn.y,0.,1.); vec2 g=vWp.xz; float nz=texture2D(tScatter,g*.043+.2).b;
   float green=smoothstep(.0,.05,diffuseColor.g-max(diffuseColor.r,diffuseColor.b)*1.04); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*uTint,green);
+  ${o.path ? `{ float big=texture2D(tScatter,g*.0117+.13).b, mid=texture2D(tScatter,g.yx*.027+.61).b; gStone=1.-green; float inPath=1.-smoothstep(4.6,5.0,abs(vWp.x));
+    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.80*vec3(1.05,.99,.90),gStone); diffuseColor.rgb*=.84+.36*big; diffuseColor.rgb*=mix(vec3(1.06,1.,.92),vec3(1.0,1.,.98),mid);             // no two stretches of path share a tone
+    gWet=smoothstep(.50,.66,mid*.7+big*.3)*gStone*inPath*${o.wet ?? 1}.; diffuseColor.rgb*=1.-.30*gWet; }` : ''}
+  ${o.bank ? 'float mk=1.-smoothstep(14.,40.,length(vViewPosition)); vec3 md=texture2D(tMoss,g*.62).rgb; diffuseColor.rgb*=mix(1.,.30+1.36*md.b,mk);' : ''}
   float fl=smoothstep(.72,.92,up)*${(o.fall ?? 1).toFixed(2)};
   if(fl>.01){ vec2 r=mat2(.8,-.6,.6,.8)*g; float n2=texture2D(tScatter,g*.031+.7).b, side=smoothstep(2.6,5.2,abs(vWp.x));
-    if(uPetal>.01){ vec2 a=texture2D(tScatter,g*.1667).rg,b=texture2D(tScatter,r*.19+.31).rg; float m=smoothstep(.2,.42,a.x)*step(n2*1.05+.12-.30*side,uPetal*.46), k=smoothstep(.2,.42,b.x)*step(nz*1.1+.2-.36*side,uPetal*.40); vec3 pc=mix(vec3(.60,.32,.36),vec3(.86,.62,.66),max(a.x*m,b.x*k)); diffuseColor.rgb=mix(diffuseColor.rgb,pc,max(m,k)*fl); }
+    if(uPetal>.01){ vec2 a=texture2D(tScatter,g*.36).rg,b=texture2D(tScatter,r*.41+.31).rg; float m=smoothstep(.2,.42,a.x)*step(n2*1.05+.12-.30*side,uPetal*.46), k=smoothstep(.2,.42,b.x)*step(nz*1.1+.2-.36*side,uPetal*.40); vec3 pc=mix(vec3(.60,.32,.36),vec3(.86,.62,.66),max(a.x*m,b.x*k)); diffuseColor.rgb=mix(diffuseColor.rgb,pc,max(m,k)*fl); }
     if(uLeaf>.01){ vec2 a=texture2D(tScatter,g*.1667+.5).rg,b=texture2D(tScatter,r*.17+.11).rg; float m=smoothstep(.2,.42,a.y)*step(n2*1.05+.10-.30*side,uLeaf*.48), k=smoothstep(.2,.42,b.y)*step(nz*1.1+.2-.36*side,uLeaf*.42); float t=max(a.y*m,b.y*k); vec3 lc=mix(vec3(.50,.035,.02),vec3(.92,.36,.05),smoothstep(.5,1.,t)); diffuseColor.rgb=mix(diffuseColor.rgb,lc,max(m,k)*fl); } }
   gSnow=0.; if(uSnow>.01){ float tr=${o.path ? '.40*(1.-smoothstep(3.6,5.0,abs(vWp.x)))' : '0.'}; float d=texture2D(tScatter,g*.29).b; gSnow=smoothstep(.46,.72,up*.95-.30*nz-.26*d-tr+uSnow*.42)*uSnow; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.70,.755,.83)*(.88+.16*d),gSnow); }
 }`;
@@ -58,7 +62,13 @@ function dress(m, o = {}) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS);
     let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <map_fragment>', '#include <map_fragment>\n' + (o.show ? SHOW : '') + GROUND(o)).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIT)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.75,gSnow);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-gSnow;');
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.path ? 'roughnessFactor=mix(roughnessFactor,roughnessFactor*.50,gWet);' : ''}roughnessFactor=mix(roughnessFactor,.75,gSnow);`).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-gSnow;');
+    if (o.path) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float dc=length(vViewPosition), k=(1.-smoothstep(9.,26.,dc))*(1.-gSnow)*mix(.35,1.,gStone); if(k>.01){ vec2 q=vWp.xz*vec2(1.25,-1.25); vec2 a=texture2D(tDetail,q).rg*2.-1., b=texture2D(tDetail,q.yx*2.7+.37).rg*2.-1.; b=b.yx; vec2 d=a*.55+b*.40; normal=normalize(normal+k*(viewMatrix*vec4(d.x,0.,-d.y,0.)).xyz); } }`);
+    if (o.bank) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float k=(1.-smoothstep(10.,30.,length(vViewPosition)))*(1.-gSnow); if(k>.01){ vec2 d=texture2D(tMoss,vWp.xz*.62).rg*2.-1.; normal=normalize(normal+k*.8*(viewMatrix*vec4(d.x,0.,d.y,0.)).xyz); } }`);
+    if (o.path && !o.wet0) f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+{ float sk=texture2D(tSky,vec2(vWp.x/28.+.5,1.-fract(-vWp.z/12.))).r; sk=mix(1.,sk,.85); reflectedLight.indirectDiffuse*=sk; reflectedLight.indirectSpecular*=sk; }`);
     sh.fragmentShader = f;
   };
   m.customProgramCacheKey = () => 'dashi' + key; return m;
@@ -106,15 +116,15 @@ function plantGeo(kind, R) {
 // ---------- repeated pieces ----------
 class Kind {                                                      // one kind of scenery: all its meshes share one matrix list
   constructor(group, name, parts, cap, cast) {
-    this.name = name; this.cap = cap; this.n = 0; this.a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16); this.a.setUsage(THREE.DynamicDrawUsage);
+    this.name = name; this.cap = cap; this.n = this.h = 0; this.was = this.wasN = -1; this.a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16); this.a.setUsage(THREE.DynamicDrawUsage);
     this.im = parts.map(p => { const i = new THREE.InstancedMesh(p.geometry, p.material, 1); i.instanceMatrix = this.a; i.count = 0; i.frustumCulled = false; i.castShadow = cast && !/_glow/.test(p.material.name); i.receiveShadow = !/foliage/.test(p.material.name); i.name = name; group.add(i); return i; });
   }
   add(src, dz, dy, sy, sc, left = 1, left2 = 1) {                                      // copy a ready-made list, moved to its tile
-    const k = src.length / 16, d = this.a.array; let o = this.n * 16; if (this.n + k > this.cap) return;
+    const k = src.length / 16, d = this.a.array; let o = this.n * 16; if (this.n + k > this.cap) return; this.h = (this.h * 31 + dz * 7.13 + dy * 911.7 + sc * 377.1 + left * 53.3 + left2 * 91.9 + sy * 17.7 + k) % 1e9;
     d.set(src, o); for (let i = 0; i < k; i++, o += 16) { d[o + 14] -= dz; d[o + 13] = d[o + 13] * sy + dy; const g = (left !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.a && d[o + 14] > HOLE.b || left2 !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.c && d[o + 14] > HOLE.d) ? sc * Math.min(left, left2) : sc; if (g !== 1) for (let j = 0; j < 11; j++) d[o + j] *= g; }
     this.n += k;
   }
-  done() { const v = this.n > 0; for (const i of this.im) { i.count = this.n; i.visible = v; } if (v) { this.a.clearUpdateRanges(); this.a.addUpdateRange(0, this.n * 16); this.a.needsUpdate = true; } }
+  done() { const v = this.n > 0; for (const i of this.im) { i.count = this.n; i.visible = v; } if (v && (this.h !== this.was || this.n !== this.wasN)) { this.was = this.h; this.wasN = this.n; this.a.clearUpdateRanges(); this.a.addUpdateRange(0, this.n * 16); this.a.needsUpdate = true; } }
 }
 const HOLE = { a: 0, b: 0, c: 0, d: 0 }, M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SV = new THREE.Vector3();
 class Layout {                                                    // what stands on a tile, as plain numbers
@@ -173,7 +183,7 @@ function skyLight(renderer, scene, L) {
   const u = { hor: { value: L.hor }, zen: { value: L.zen }, low: { value: L.low }, sun: { value: L.dir }, sc: { value: L.sun }, fill: { value: 1 } };
   const dome = new THREE.Scene(); dome.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: u, toneMapped: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;uniform vec3 hor,zen,low,sun,sc;uniform float fill;void main(){vec3 r=normalize(d);vec3 c=r.y>0.?mix(hor,zen,1.-exp(-r.y*2.6)):mix(hor*.6,low,1.-exp(r.y*6.));float s=max(dot(r,normalize(sun)),0.);
-      c+=sc*(pow(s,6.)*.8+pow(s,50.)*3.);c+=vec3(1.,.93,.86)*fill*pow(max(dot(r,normalize(vec3(-.25,.5,.9))),0.),2.);gl_FragColor=vec4(c,1.);}` })));
+      c+=sc*(pow(s,6.)*.22+pow(s,50.)*1.1);c+=vec3(1.,.93,.86)*fill*pow(max(dot(r,normalize(vec3(-.25,.5,.9))),0.),2.);gl_FragColor=vec4(c,1.);}` })));
   const pm = new THREE.PMREMGenerator(renderer); let rt = null;
   return () => { u.fill.value = L.fill; const was = renderer.getRenderTarget(), n = pm.fromScene(dome, 0, .1, 50, { size: 64 }); renderer.setRenderTarget(was); scene.environment = n.texture; rt?.dispose(); rt = n; };
 }
@@ -181,18 +191,18 @@ function skyLight(renderer, scene, L) {
 export async function buildWorld(scene, q = 'high') {
   const group = new THREE.Group(); group.name = 'world'; scene.add(group); const renderer = scene.userData.renderer, load = new GLTFLoader(), tl = new THREE.TextureLoader();
   const get = n => load.loadAsync(url(n + '.glb')).then(g => g, () => null), src = {}, missing = [];
-  const [scatter, leafTex, ...all] = await Promise.all([tl.loadAsync(url('scatter.webp')), tl.loadAsync(url('foliage.webp')), get('tower_event'), ...[...SCENERY, ...THINGS].map(get)]);
+  const [scatter, leafTex, detail, moss, skyMap, ...all] = await Promise.all([tl.loadAsync(url('scatter.webp')), tl.loadAsync(url('foliage.webp')), tl.loadAsync(url('path_detail.webp')), tl.loadAsync(url('moss_detail.webp')), tl.loadAsync(url('sky_seen.png')), get('tower_event'), ...[...SCENERY, ...THINGS].map(get)]);
   const tower = all.shift(); [...SCENERY, ...THINGS].forEach((n, i) => { if (all[i]) src[n] = all[i]; else missing.push(n); });
   if (missing.length) console.warn('[world] not built yet, left out or plain shapes used: ' + missing.join(', '));
-  scatter.wrapS = scatter.wrapT = THREE.RepeatWrapping; scatter.anisotropy = 8; U.tScatter.value = scatter; leafTex.colorSpace = THREE.SRGBColorSpace; leafTex.flipY = false;
+  scatter.wrapS = scatter.wrapT = THREE.RepeatWrapping; scatter.anisotropy = 8; U.tScatter.value = scatter; detail.wrapS = detail.wrapT = THREE.RepeatWrapping; detail.anisotropy = 8; U.tDetail.value = detail; moss.wrapS = moss.wrapT = THREE.RepeatWrapping; moss.anisotropy = 8; U.tMoss.value = moss; skyMap.wrapT = THREE.RepeatWrapping; skyMap.generateMipmaps = false; skyMap.minFilter = THREE.LinearFilter; U.tSky.value = skyMap; leafTex.colorSpace = THREE.SRGBColorSpace; leafTex.flipY = false;
 
   // ---- kinds of scenery ----
   const kinds = {}, leafMat = foliage(leafTex), glows = [];
   const parts = (n, ok) => { const r = []; src[n]?.scene.updateMatrixWorld(true); src[n]?.scene.traverse(m => { if (m.isMesh && ok(m.name)) { const g = m.geometry.clone().applyMatrix4(m.matrixWorld); r.push({ geometry: g, material: mat(m.material, n) }); } }); return r; };
-  const mat = (m, n) => { if (m.name === 'M_foliage') return leafMat; if (/_glow/.test(m.name)) { if (!glows.includes(m)) { m.userData.base = m.emissiveIntensity; glows.push(m); } return m; } return dress(m, { path: /^tile/.test(n) ? 1 : 0, fall: /ravine/.test(n) ? 0 : /torii|bamboo/.test(n) ? .5 : 1, rock: /rocks/.test(n) ? 1 : 0 }); };
+  const mat = (m, n) => { if (m.name === 'M_foliage') return leafMat; if (/_glow/.test(m.name)) { if (!glows.includes(m)) { m.userData.base = m.emissiveIntensity; glows.push(m); } return m; } return dress(m, { path: /^tile/.test(n) ? 1 : 0, wet0: /ravine/.test(n) ? 1 : 0, bank: /^bank/.test(n) ? 1 : 0, fall: /ravine/.test(n) ? 0 : /torii|bamboo/.test(n) ? .5 : 1, rock: /rocks/.test(n) ? 1 : 0 }); };
   const kind = (name, p, cap, cast) => { if (p.length) kinds[name] = new Kind(group, name, p, cap, cast); };
   const near = n => !/_lod1/.test(n), far = n => /_lod1/.test(n);
-  for (const n of TILES) kind(n, parts(n, near), 12, false);
+  for (const n of TILES) { kind(n, parts(n, near), 12, false); kind(n + '_far', parts(n, far), 12, false); }
   for (const [n, cap, cast] of [['torii_a', 24, true], ['lantern_stone', 130, true], ['tree_blossom', 90, false], ['tree_maple', 90, false], ['wall_stone', 90, true]]) { kind(n, parts(n, near), cap, cast); kind(n + '_far', parts(n, m => far(m) || (n === 'lantern_stone' && /light/.test(m))), n[1] === 'r' ? 260 : cap, false); }
   kind('bank_l', parts('bank_l', near), 24, false); kind('bank_r', parts('bank_r', near), 24, false); for (const [k, ok] of [['bamboo_clump', near], ['bamboo_clump_far', far]]) kind(k, parts('bamboo_clump', ok), 240, false);
   for (const open of ['in', 'mid', 'out']) kind('bank_r_' + open, parts('bank_r', near).map(p => { const g = p.geometry, a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) * lowAt(open, -a.getZ(i))); g.computeVertexNormals(); return p; }), 12, false);
@@ -210,16 +220,16 @@ export async function buildWorld(scene, q = 'high') {
   const exitWall = new Layout(); for (const x of [-6, 0, 6]) exitWall.put('wall_stone', x, -CLIMB - .25, .05, 0, 1.02, 1.62); for (let i = 0; i < 10; i++) { const x = (i < 5 ? -1 : 1) * (6 + (i % 5) * 1.5); exitWall.put('rock_' + i % 8, x, -CLIMB - .4, -.2, i, 2, 2.6); } exitWall.put('cut_edge', 0, 0, 0); for (const sd of sides) for (let k = 0; k < 9; k++) { const x = 8.5 + k * 2.6; exitWall.put('rock_' + (k * 3 + (sd > 0 ? 1 : 0)) % 8, sd * x, bankY(x) - 2.4, -.5, k * 2, 3.2, 2.6 + k % 3 * .6); } exitWall.done();
 
   // ---- sun and sky light ----
-  const light = {}; for (const k of VEC) light[k] = k === 'dir' ? new THREE.Vector3() : new THREE.Color(); for (const k of NUM) light[k] = 0;
-  const sun = new THREE.DirectionalLight(0xffffff, 4); sun.castShadow = true; sun.shadow.mapSize.setScalar(q === 'low' ? 1024 : 2048); Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 24, bottom: -12, near: 1, far: 90 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.5; scene.add(sun, sun.target);
+  const light = {}; for (const k of VEC) light[k] = k === 'dir' || k === 'glow' ? new THREE.Vector3() : new THREE.Color(); for (const k of NUM) light[k] = 0;
+  const sun = new THREE.DirectionalLight(0xffffff, 4); sun.castShadow = true; sun.shadow.mapSize.setScalar(q === 'low' ? 1024 : 4096); Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 24, bottom: -12, near: 1, far: 90 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.5; scene.add(sun, sun.target);
   const relight = skyLight(renderer, scene, light), ownFog = scene.fog ? null : (scene.fog = new THREE.Fog(0xffd0a0, 20, 150)), ownBack = scene.background ? null : (scene.background = new THREE.Color());
   scene.userData.light = light;                                   // for the sky: sun direction and colours at this moment
   let day = -9, lit = -9, seasonK = 0;
   const bright = () => { const n = U.uSnow.value; sun.intensity = light.si * (1 - .62 * n); scene.environmentIntensity = light.env * (1 - .42 * n * ss(.5, 1.2, light.hor.g + light.zen.g)); }; // snow throws back a lot of light
   const setTime = k => {
     k = ((k % 4) + 4) % 4; if (k === day) return; day = k; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
-    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); light.dir.normalize();
-    sun.color.copy(light.sun); bright(); U.uSunDir.value.copy(light.dir); U.uSunCol.value.copy(light.sun).multiplyScalar(light.si * .32); U.uLamp.value = light.lamp;
+    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); light.dir.normalize(); light.glow.normalize();
+    sun.color.copy(light.sun); bright(); U.uSunDir.value.copy(light.dir); U.uSunCol.value.copy(light.sun).multiplyScalar(light.si * .20); U.uLamp.value = light.lamp;
     if (ownFog && scene.fog === ownFog) { ownFog.color.copy(light.fog); ownFog.near = light.near; ownFog.far = light.far; } if (ownBack && scene.background === ownBack) ownBack.copy(light.fog);
     for (const g of glows) g.emissiveIntensity = g.userData.base * light.lamp * .5;
     if (Math.abs(k - lit) > .06 || k % 1 === 0) { lit = k; relight(); }
@@ -234,11 +244,11 @@ export async function buildWorld(scene, q = 'high') {
   const levelOf = i => { const k = ((i % RING) + RING) % RING; return lvIdx[k] === i ? lvY[k] : cur; }; let cur = 0, from = 0, to = 0, rideT = 9, ready = false;
   const sig = new Int32Array(64).fill(-7), sigR = new Int8Array(64).fill(-1); let lodAt = -99;
   // the event: tiles that are changing are drawn twice, the old path sinking and the ravine growing
-  const ev = { on: false, s: 0, i: 0, t: 0, obj: null, mix: null, act: null, len: 2.5, hit: 1.32, mat: null }, SINK = 2.6;
+  const ev = { on: false, s: 0, i: 0, t: 0, obj: null, mix: null, act: null, len: 2.5, hit: 1.42, mat: null }, SINK = 2.6;
   const drawn = (kind, L, i, dy, grow, sink) => {
     const s0 = i * TILE, ravin = isRavine(kind), S = drawn.s, floor = kinds[kind] || kinds[ravin ? 'tile_ravine_a' : 'tile_steps_a'];
-    if (floor && !(sink > 0 && i === ev.i)) floor.add(FLOOR, s0, dy, 1, 1);
-    for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n], d = s0 - S; if (SMALL[k] && d > SMALL[k]) continue; const K = kinds[d > 44 && FAR[k] || k]; if (!K) continue; const g = grow < 1 && !/^bank/.test(k) ? grow : 1; if (g > .02) K.add(a, s0, dy, 1, g, ev.on && (i === ev.i || i === ev.i - 1) && !/^(bank|cut)/.test(k) ? .001 : 1, ev.on && /^(tree|bamboo)/.test(k) && ev.t < 2 ? 1 - .999 * ss(.25, .75, ev.w) : 1); }
+    if (floor && !(sink > 0 && i === ev.i)) (s0 - S > 34 && kinds[floor.name + '_far'] || floor).add(FLOOR, s0, dy, 1, 1);
+    for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n], d = s0 - S; if (SMALL[k] && (d > SMALL[k] || sink > 0 || grow < 1)) continue; const K = kinds[d > 44 && FAR[k] || k]; if (!K) continue; const g = grow < 1 && !/^bank/.test(k) ? grow : 1; if (g > .02) K.add(a, s0, dy, 1, g, ev.on && (i === ev.i || i === ev.i - 1) && !/^(bank|cut)/.test(k) ? .001 : 1, ev.on && /^(tree|bamboo)/.test(k) && ev.t < 2 ? 1 - .999 * ss(.25, .75, ev.w) : 1); }
   };
   const FLOOR = new Float32Array(new THREE.Matrix4().elements);
   const byIndex = (a, b) => a.index - b.index;
@@ -247,7 +257,7 @@ export async function buildWorld(scene, q = 'high') {
     for (let n = 0; n < order.length; n++) { const t = order[n], i = t.index, k = i % RING, r = isRavine(t.kind) ? 1 : 0; const p = (i - 1 + RING) % RING; let y = lvIdx[k] === i && lvRav[k] === r ? lvY[k] : null; if (y === null || (n && lvIdx[p] === i - 1)) { if (lvIdx[p] === i - 1 && i > 0 && n) y = lvY[p] + (r === lvRav[p] ? 0 : r ? -DROP : CLIMB); else if (y === null) y = 0; } lvIdx[k] = i; lvY[k] = y; lvRav[k] = r; }
   };
   const rebuild = st => {
-    for (let n = 0; n < kindList.length; n++) kindList[n].n = 0; drawn.s = st.s;
+    for (let n = 0; n < kindList.length; n++) kindList[n].n = kindList[n].h = 0; drawn.s = st.s;
     for (let n = 0; n < order.length; n++) {
       const t = order[n], i = t.index, r = isRavine(t.kind), y = levelOf(i), h = Math.imul(i + 3, 0x9E3779B1) >>> 8; if ((i + 1) * TILE < st.s - 12 - 30 * (st.view?.k || 0)) continue;
       const side = t.view === 'side', o = side ? n && order[n - 1].view !== 'side' ? 0 : n + 1 < order.length && order[n + 1].view !== 'side' ? 2 : 1 : 0;
@@ -266,6 +276,15 @@ export async function buildWorld(scene, q = 'high') {
   if (tower) {
     const g = tower.scene; g.visible = false; g.traverse(o => { if (o.material?.name === 'M_tower' && !o.material.userData.dark) { o.material.userData.dark = true; o.material.color.multiplyScalar(.55); } }); group.add(g); ev.obj = g; ev.paths = [];
     g.traverse(m => { if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; if (m.material.name === 'M_path') ev.paths.push(m); else mat(m.material, 'tower'); });
+    // 184 loose pieces, drawn in one go per material: the clip moves plain nodes, their places are copied over each frame
+    g.updateMatrixWorld(true); const sets = new Map(), all = []; g.traverse(m => { if (m.isMesh) all.push(m); });
+    for (const m of all) { const k = m.material; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(m); }
+    ev.batches = []; ev.paths = []; for (const [k, list] of sets) {
+      let v = 0, n = 0; for (const m of list) { v += m.geometry.attributes.position.count; n += m.geometry.index.count; } const b = new THREE.BatchedMesh(list.length, v, n, k), nodes = [];
+      for (const m of list) { const q = m.geometry.clone(); for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(a)) q.deleteAttribute(a); b.addInstance(b.addGeometry(q)); const o = new THREE.Object3D(); o.name = m.name; o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale); m.parent.add(o); for (const c of [...m.children]) o.add(c); m.removeFromParent(); nodes.push(o); }
+      b.frustumCulled = b.perObjectFrustumCulled = b.sortObjects = false; b.castShadow = k.name === 'M_tower'; b.receiveShadow = true; b.name = 'tower_' + k.name; g.add(b); ev.batches.push([b, nodes]); if (k.name === 'M_path') ev.paths.push(b);
+    }
+    const inv = new THREE.Matrix4(), mm = new THREE.Matrix4(); ev.pose = () => { g.updateMatrixWorld(true); inv.copy(g.matrixWorld).invert(); for (const [b, nodes] of ev.batches) for (let i = 0; i < nodes.length; i++) b.setMatrixAt(i, mm.multiplyMatrices(inv, nodes[i].matrixWorld)); }; ev.pose();
     ev.mix = new THREE.AnimationMixer(g); const c = tower.animations.find(a => a.name === 'fall') || tower.animations[0]; if (c) { ev.act = ev.mix.clipAction(c); ev.act.setLoop(THREE.LoopOnce); ev.act.clampWhenFinished = true; ev.len = c.duration; }
   }
   // dust: soft round puffs that roll out from where the tower lands and hang for a moment
@@ -277,20 +296,20 @@ export async function buildWorld(scene, q = 'high') {
         #include <project_vertex>
         gl_Position+=projectionMatrix*vec4(position.xy*r,0.,0.); }`,
       fragmentShader: `uniform sampler2D tScatter; uniform vec3 uCol; varying vec2 vU; varying float vK,vN; void main(){ float d=dot(vU,vU); if(d>1.) discard; float n=texture2D(tScatter,vU*.16+vN).b; float a=(1.-smoothstep(.1,1.,d+n*.55-.2))*vK*.50; gl_FragColor=vec4(uCol*(.80+.28*vU.y),a); }` })); m.frustumCulled = false; m.visible = false; m.renderOrder = 5; group.add(m);
-    return { mesh: m, tick(t) { m.visible = t > -.05 && t < 3.6; if (!m.visible) return; u.uT.value = t; m.position.set(0, levelOf(ev.i - 1), -ev.s); u.uCol.value.copy(light.fog).lerp(light.sun, .25).multiplyScalar(.80 * Math.min(1, light.si / 3.5)); } };
+    return { mesh: m, tick(t) { m.visible = t > -.05 && t < 3.6; if (!m.visible) return; u.uT.value = t; m.position.set(0, levelOf(ev.i - 1), -ev.s); u.uCol.value.copy(light.fog).lerp(light.sun, .25).multiplyScalar(.80 * Math.min(1, light.si / 5.5)); } };
   })();
   ev.kinds = new Array(RING).fill('');
   const playEvent = s => {
     ev.on = true; ev.s = s; ev.i = Math.round(s / TILE); ev.t = 0; ev.w = 0; HOLE.a = -s + 4.8; HOLE.b = -s - 7.5; HOLE.c = -s + 48; HOLE.d = -s - 48; U.uBare.value.set(-s + 48, -s - 48, .001); if (!ev.obj) return;
     const k = src[ev.kinds[ev.i % RING] || 'tile_steps_a']; let m = null; k?.scene.traverse(o => { if (o.isMesh) m = o.material; }); if (m) for (const p of ev.paths) p.material = m;
-    ev.obj.position.set(0, levelOf(ev.i - 1), -ev.i * TILE); ev.obj.visible = true; if (ev.act) { ev.mix.stopAllAction(); ev.act.reset().play(); ev.mix.update(0); }
+    ev.obj.position.set(0, levelOf(ev.i - 1), -ev.i * TILE); ev.obj.visible = true; if (ev.act) { ev.mix.stopAllAction(); ev.act.reset().play(); ev.mix.update(0); ev.pose(); }
   };
 
   // ---- obstacles, pickups, special gates and shrines: a pool for each kind ----
   const pool = {}, live = [];
   const make = name => {
     const g = src[name]; if (!g) return null; const o = new THREE.Group(), inner = SkeletonUtils.clone(g.scene), u = o.userData; u.kind = name; u.inner = inner; o.add(inner); u.big = /^torii|^shrine/.test(name);
-    inner.traverse(m => { if (m.isMesh) { if (/_lod1/.test(m.name)) m.visible = false; m.castShadow = !/_glow/.test(m.material.name) && name !== 'puddle_soy'; m.receiveShadow = true; if (u.big) m.material = mat(m.material, name); } if (/^spin/.test(m.name)) u.spin = m; });
+    inner.traverse(m => { if (m.isMesh) { if (/_lod1/.test(m.name)) m.visible = false; m.castShadow = !/_glow/.test(m.material.name) && !/^puddle/.test(name); m.receiveShadow = true; if (u.big) m.material = mat(m.material, name); } if (/^spin/.test(m.name)) u.spin = m; });
     if (name === 'shrine_small') { inner.scale.setScalar(.84); inner.position.x = .95; }
     if (g.animations.length) { u.mix = new THREE.AnimationMixer(inner); for (const a of g.animations) u.mix.clipAction(a).play(); }
     u.x0 = inner.position.y; o.visible = false; group.parent.add(o); return o;
@@ -304,6 +323,7 @@ export async function buildWorld(scene, q = 'high') {
   const update = (dt, st) => {
     U.uTime.value = st.time ?? (U.uTime.value + dt); const T = st.tiles; let dirty = !ready;
     if (T) for (let n = 0; n < T.length; n++) { const rv = isRavine(T[n].kind), r = (rv ? 1 : 0) + (T[n].view === 'side' ? 2 : 0); if (sig[n] !== T[n].index || sigR[n] !== r) { if (sig[n] > T[n].index + 3) { lvIdx.fill(-1); cur = from = to = 0; rideT = 9; ev.on = false; U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; } sig[n] = T[n].index; sigR[n] = r; dirty = true; } if (!rv && T[n].index >= 0) ev.kinds[T[n].index % RING] = T[n].kind; }
+    if (ev.on && !st.event && ev.s > st.s && st.s > .3) { ev.on = false; U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; dirty = true; } // only the loading screen's warm-up: a real run has no event yet
     if (dirty && T) { levels(T); ready = true; const l = levelOf(Math.max(0, Math.floor((st.s + 1) / TILE))); if (rideT > 5 && !ev.on && st.s < 1) cur = from = to = l; }
     // ride the drop and the climb
     const l = levelOf(Math.max(0, Math.floor((st.s + .82) / TILE))); if (l !== to && !(ev.on && ev.i * TILE > st.s + 1)) { from = cur; to = l; rideT = 0; }
@@ -311,12 +331,12 @@ export async function buildWorld(scene, q = 'high') {
     group.position.y = -cur;
     if (ev.on) { ev.w += dt; U.uBare.value.z = clamp(ev.w / .7, .001, 1); }
     if (ev.on && ev.t === 0 && ev.s - .8 - st.s > Math.max(28, 2.75 * (st.speed || 8))) dirty = true; // hold the fall until it is close enough to see, but leave time for the path to settle
-    else if (ev.on) { ev.t += dt; U.uShow.value = 1; if (ev.obj) { ev.mix.update(dt); if (st.s > ev.s + 40) ev.obj.visible = false; } dirty = dirty || ev.t < ev.hit + 3.2; if (ev.t > ev.hit + 3.2 && st.s > ev.s + 60) { ev.on = false; U.uBare.value.z = 0; } }
+    else if (ev.on) { ev.t += dt; U.uShow.value = 1; if (ev.obj) { if (ev.obj.visible && ev.t - dt < ev.len + .1) { ev.mix.update(dt); ev.pose(); } if (st.s > ev.s + 40) ev.obj.visible = false; } dirty = dirty || ev.t < ev.hit + 3.2; if (ev.t > ev.hit + 3.2 && st.s > ev.s + 60) { ev.on = false; U.uBare.value.z = 0; } }
     dust.tick(ev.on ? ev.t - ev.hit : -1);
     if (Math.abs(st.s - lodAt) > 8) { lodAt = st.s; dirty = true; } if (dirty && T) rebuild(st);
     for (let n = 0; n < live.length; n++) { const o = live[n], u = o.userData, z = o.position.z; u.inner.position.y = u.x0 + heightAt(-z); if (u.spin && u.lz === u.lz) u.spin.rotation.x += (z - u.lz) * 1.9; u.lz = z; if (u.mix && -z - st.s < 60) u.mix.update(dt); }
     // the sun follows the chef in whole shadow-map steps, so shadows never shimmer
     const step = 36 / sun.shadow.mapSize.x; fwd.copy(light.dir).negate(); right.crossVectors(fwd, Y).normalize(); upv.crossVectors(right, fwd); snap.set(0, 0, -st.s - 6); const a = Math.round(snap.dot(right) / step) * step, b = Math.round(snap.dot(upv) / step) * step, c = snap.dot(fwd); snap.set(0, 0, 0).addScaledVector(right, a).addScaledVector(upv, b).addScaledVector(fwd, c); sun.target.position.copy(snap); sun.position.copy(snap).addScaledVector(light.dir, 45);
   };
-  return { group, update, spawn, release, setSeason, setTime, playEvent, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; } };
+  return { group, update, spawn, release, setSeason, setTime, playEvent, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; }, uniforms: U };
 }

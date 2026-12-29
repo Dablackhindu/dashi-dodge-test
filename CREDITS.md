@@ -12,5 +12,5 @@ All melodies, rhythms and arrangements are original, written for this game. No v
 | Park ambiences | birds, wind, stream | https://opengameart.org/content/park-ambiences | park_ambience_birds.wav, park_ambience_wind.wav, park_ambience_river.wav under https://opengameart.org/sites/default/files/ |
 
 ## Scenery textures and scans (all CC0)
-- ambientCG (https://ambientcg.com): Moss001, Moss002, Moss004, Rock036, Rock059, Ground037, ThatchedRoof001A
+- ambientCG (https://ambientcg.com): Moss001, Moss002, Moss004, Rock020, Rock036, Rock048, Rock050, Rock058, Rock059, Ground037, ThatchedRoof001A (each at https://ambientcg.com/view?id=NAME)
 - Poly Haven (https://polyhaven.com): concrete_wall_008, brown_mud_02, forest_ground_04, forest_leaves_02, sakura_bark, pine_bark, weathered_planks, grey_roof_tiles_02, rock_moss_set_01, rock_moss_set_02

@@ -5,7 +5,7 @@ export function classify(dx, dy, sec) { if (sec > SWIPE.time || Math.max(Math.ab
 export function createInput(target = window) {
   const queue = []; let first = null, id = null, x = 0, y = 0, t = 0; const pad = { x: 0, y: 0, b: 0 };
   const api = {
-    device: 'keys', queue,
+    device: 'keys', queue, bell: null, // bell(x, y): did this tap land on the full bell?
     // calls f once per waiting word, oldest first
     drain(f) { api.pad(); for (let i = 0; i < queue.length; i++) f(queue[i]); queue.length = 0; },
     clear() { queue.length = 0; }, onFirstGesture(f) { first = f; },
@@ -24,7 +24,7 @@ export function createInput(target = window) {
   target.addEventListener('pointerdown', e => { wake(); if (ui(e) || id !== null) return; id = e.pointerId; x = e.clientX; y = e.clientY; t = e.timeStamp; });
   // a swipe counts as soon as it is long enough, not when the finger lifts
   target.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const w = classify(e.clientX - x, e.clientY - y, (e.timeStamp - t) / 1000); if (w) { id = -1; say(w, e.pointerType === 'mouse' ? 'mouse' : 'touch'); } });
-  const end = e => { if (id === null) return; if (e.type === 'pointerup' && e.pointerId === id && Math.hypot(e.clientX - x, e.clientY - y) < 12) say('tap', e.pointerType === 'mouse' ? 'mouse' : 'touch'); id = null; };
+  const end = e => { if (id === null) return; if (e.type === 'pointerup' && e.pointerId === id && Math.hypot(e.clientX - x, e.clientY - y) < 12) say(api.bell?.(x, y) ? 'event' : 'tap', e.pointerType === 'mouse' ? 'mouse' : 'touch'); id = null; };
   target.addEventListener('pointerup', end); target.addEventListener('pointercancel', end); target.addEventListener('blur', () => { id = null; });
   return api;
 }

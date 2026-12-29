@@ -33,10 +33,3 @@ ShaderChunk.clipping_planes_fragment += `
     if (wp.x > 3.9 && wp.y > 0.5 && wp.y < 7.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < aside * strip * 0.8) discard; } }
 #endif
 `;
-// Side view: the hillside behind the path is a little softer and lighter, so he stands out in front of it, most of all in a jump.
-ShaderChunk.opaque_fragment += `
-#if defined( STANDARD ) && defined( USE_FOG )
-{ float aside = 1.0 - smoothstep(0.40, 0.70, viewMatrix[2][2]);
-  if (aside > 0.01) { vec3 wp = cameraPosition + (-vViewPosition) * mat3(viewMatrix); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 0.92, aside * 0.34 * smoothstep(-5.6, -11.0, wp.x)); } }
-#endif
-`;

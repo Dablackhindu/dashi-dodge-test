@@ -89,7 +89,7 @@ export class Sim {
     this.mode = mode; this.seed = seed; this.plan.reset(seed); this.b.reset(); for (const t of this.tiles) t.index = -1; for (const k of P) { this.powers[k].on = false; this.powers[k].t = this.powers[k].n = 0; }
     for (const k in this.skills) this.skills[k] = this.permanent.includes(k);
     this.s = this.ps = 0; this.px = this.py = 0; this.t = this.pt = 0; this.age = AGE.start; this.deaths = 0; this.hits = 0; this.stage = 'young'; this.want = 'young'; this.gate = null; this.daytime = 0;
-    this.score = this.xp = this.coinsGot = this.meter = 0; this.streak = this.near = this.payouts = 0; this.inv = 0; this.nextTile = 0; this.tile = -99; this.inG = -1; this.clean = false; this.route = 'corridor'; this.from = this.to = -1; this.quiet = 0; this.side = false; this.turn = 0; this.waiting = false; this.noSide = 0; this.ravSide = -1;
+    this.score = this.xp = this.coinsGot = this.meter = 0; this.asked = false; this.streak = this.near = this.payouts = 0; this.inv = 0; this.nextTile = 0; this.tile = -99; this.inG = -1; this.clean = false; this.route = 'corridor'; this.from = this.to = -1; this.quiet = 0; this.side = false; this.turn = 0; this.waiting = false; this.noSide = 0; this.ravSide = -1;
     this.graceT = 0; this.left = 0; this.held = false; this.auto = auto; this.watch = auto ? AGE.zombie : 0; this.speed = this.entry = RUN.v0; this.ease = 1; this.shrine.open = false; this.guardT = 40; this.calm = 0; this.hitT = 0; this.stumble = 0;
     this.clip = 'run'; this.clipT = 0; this.vault = null; this.jumps = 0; this.landT = 99; this.landing = false; this.recover = 0; this.tookS = -99; this.slidS = -99; this.dir = 0; this.ev = { on: false, s: 0, t: 0, leapt: false }; this.refresh();
   }
@@ -167,7 +167,8 @@ export class Sim {
   get eventReady() { const t = Math.floor(this.s / TILE); return this.meter >= 1 && this.mode === 'run' && this.route === 'corridor' && this.inG < 0 && !this.ev.on && !this.shrine.open && !this.b.leap && gauntletAt(t + 1) < 0 && gauntletAt(t + 2) < 0 && gauntletAt(t + 3) < 0 && !this.laneLocked && this.sideOf(t) < 0 && this.sideOf(t + 1) < 0 && this.sideOf(t + 2) < 0 && this.sideOf(t + 3) < 0 && this.sideOf(t + 4) < 0; }
   // a ravine is 14 tiles, or a little longer when a gauntlet pushes its side stretch back
   callEvent() {
-    if (!this.eventReady) return false;
+    if (!this.eventReady) { if (this.meter >= 1 && !this.ev.on && !this.asked) { this.asked = true; this.on('eventWait'); } return false; } // full, but not just now: it falls as soon as it can
+    this.asked = false;
     const lead = Math.max(38, this.speed * 3.9), i = Math.ceil((this.s + lead) / TILE); this.meter = 0; this.from = i; this.to = i + RAVINE.tiles;
     this.ev.on = true; this.ev.s = i * TILE; this.ev.t = 0; this.ev.leapt = false; this.wipe(this.s + 5, 1e9);
     this.ravSide = -1; for (let k = 0; k < WINDOWS.length && this.ravSide < 0; k++) { let free = true; for (let q = 0; q < RAVINE.side; q++) if (taken(i + WINDOWS[k] + q)) free = false; if (free) this.ravSide = i + WINDOWS[k]; }
@@ -255,7 +256,7 @@ export class Sim {
     if (this.recover > 0) this.recover -= dt; if (this.stumble > 0) this.stumble -= dt;
     this.viewStep(dt); this.choose();
     if (this.mode === 'run') { const m = scoreMul(this.age) * (this.route === 'ravine' ? RAVINE.score : 1); this.score += (this.s - this.ps) * m; for (const k of P) { const p = this.powers[k]; if (p.on && p.t > 0 && (p.t -= real) <= 0) this.end(k); } if (this.skills.shield && !this.has('shield') && (this.guardT -= dt) <= 0) { this.guardT = 40; this.power('shield'); } }
-    this.refresh(); this.obstacles(dt); this.collect(dt); this.landmarks(dt); if (this.ev.on) this.eventStep(dt);
+    this.refresh(); this.obstacles(dt); this.collect(dt); this.landmarks(dt); if (this.asked && this.eventReady) this.callEvent(); if (this.ev.on) this.eventStep(dt);
   }
   // The move's landing and roll-out play on after touchdown (picture only). A jump, slide, lane change, hit or wobble ends it.
   land() { this.vault = null; this.on('land'); this.recover = 0; this.landT = 0; this.landing = this.mode === 'run'; }

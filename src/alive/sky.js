@@ -43,12 +43,12 @@ export function buildSky({ group, q }) {
     attribute vec4 aP; varying vec2 vU; varying float vA,vS; uniform float uT,uLen,uSide; uniform vec3 uSun; uniform vec4 uChef;
     void main(){ float from=mix(16.,-34.,uSide), d=mod(aP.y+uChef.z-from,uLen)+from; // from the side they stand behind the path, among the backdrop trees
       vec3 ax=normalize(vec3(uSun.x*1.3,max(uSun.y,.35),-.16-.35*uSide)), b=vec3(mix(aP.x,-abs(aP.x)*1.7-5.5,uSide),-.2,uChef.z-d), sd=normalize(cross(ax,cameraPosition-b));
-      float far=length(cameraPosition-b); vU=vec2(position.x*2.,position.y); vS=aP.w; vA=smoothstep(from,from+18.,d)*(1.-smoothstep(from+uLen-38.,from+uLen-6.,d))*smoothstep(8.,17.,far)*(.6+.4*sin(uT*(.15+aP.w*.13)+aP.w*40.));
+      float far=length(cameraPosition-b); vU=vec2(position.x*2.,position.y); vS=aP.w; vA=(1.-.85*uSide)*smoothstep(from,from+18.,d)*(1.-smoothstep(from+uLen-38.,from+uLen-6.,d))*smoothstep(8.,17.,far)*(.6+.4*sin(uT*(.15+aP.w*.13)+aP.w*40.));
       vec3 w=b+ax*position.y*15.+sd*position.x*aP.z*(1.+position.y*.8); vec4 mvPosition=viewMatrix*vec4(w,1.);
       #include <project_vertex>
     }`, `
     varying vec2 vU; varying float vA,vS; uniform vec3 uGlow; uniform float uT,uNight; uniform sampler2D uMap;
-    void main(){ float s=1.-abs(vU.x); s=s*s*(3.-2.*s); float n=texture2D(uMap,vec2(vU.x*.10+vS*3.+uT*.003,vU.y*.03+vS)).r; float a=s*smoothstep(.2,.75,n)*smoothstep(0.,.14,vU.y)*(1.-smoothstep(.45,1.,vU.y))*vA*mix(.24,.09,uNight); gl_FragColor=vec4(uGlow*a,1.); }`, { blending: THREE.AdditiveBlending }), 940, 'shafts');
+    void main(){ float s=1.-abs(vU.x); s=s*s*(3.-2.*s); float n=texture2D(uMap,vec2(vU.x*.10+vS*3.+uT*.003,vU.y*.03+vS)).r; float a=s*smoothstep(.2,.75,n)*smoothstep(0.,.14,vU.y)*(1.-smoothstep(.45,1.,vU.y))*vA*mix(.15,.08,uNight); gl_FragColor=vec4(uGlow*a,1.); }`, { blending: THREE.AdditiveBlending }), 940, 'shafts');
 
   // birds: loose lines far over the hills
   const bird = new THREE.BufferGeometry(), V = [], F = []; for (const s of [-1, 1]) for (const v of [[0, 0, .22], [0, 0, -.2], [s * .55, 0, .2], [0, 0, -.2], [s * .55, 0, -.1], [s * .55, 0, .2], [s * .55, 0, .2], [s * .55, 0, -.1], [s * 1.25, 0, -.18]]) { V.push(...v); F.push(Math.abs(v[0])); }

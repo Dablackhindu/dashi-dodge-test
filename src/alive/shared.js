@@ -13,13 +13,13 @@ export const sat = v => v < 0 ? 0 : v > 1 ? 1 : v, smooth = (a, b, x) => { const
 // dawn gold (the target picture), clear day, sunset, lantern dusk. After the fourth it starts again.
 const C = h => new THREE.Color(h), hdr = (h, k) => C(h).multiplyScalar(k);
 const DAY = [
-  { zen: hdr('#8fb4e8', .95), sky: hdr('#ffd9c4', 1), haze: hdr('#ffe2c2', 1), glow: hdr('#ffe3a2', 1.2), sun: hdr('#ffd79a', 1), el: .44, az: .17, night: 0 },
-  { zen: hdr('#4f9df2', 1), sky: hdr('#bfe2ff', 1), haze: hdr('#dcecf2', 1), glow: hdr('#fff3cf', 1.0), sun: hdr('#fff0d2', 1), el: .62, az: .30, night: 0 },
+  { zen: hdr('#5fa4f2', 1), sky: hdr('#e9f0f8', 1), haze: hdr('#fbe9cf', 1), glow: hdr('#ffe9b4', 1.05), sun: hdr('#ffe6bd', 1), el: .44, az: .17, night: 0 },
+  { zen: hdr('#3d92f4', 1), sky: hdr('#c4e6ff', 1), haze: hdr('#dcf0fb', 1), glow: hdr('#fff3cf', 1.0), sun: hdr('#fff0d2', 1), el: .62, az: .30, night: 0 },
   { zen: hdr('#7a62c0', .8), sky: hdr('#ffa071', 1), haze: hdr('#ffab84', .95), glow: hdr('#ff9a48', 1.35), sun: hdr('#ff9e58', 1), el: .24, az: -.14, night: .25 },
   { zen: hdr('#1a2c70', .5), sky: hdr('#5b78c8', .55), haze: hdr('#6c8bcb', .46), glow: hdr('#b9ccff', .5), sun: hdr('#a9b6ff', .6), el: .5, az: .22, night: 1 },
 ];
 const TINT = [ // blossom, summer green, red maple, snow : haze tint, glow tint, how much
-  { haze: C('#ffe0cf'), glow: C('#fff0c4'), k: .42 }, { haze: C('#e2f3cf'), glow: C('#fff6c0'), k: .38 }, { haze: C('#ffcf9a'), glow: C('#ffcb80'), k: .42 }, { haze: C('#e3ecfb'), glow: C('#fff4ea'), k: .62 },
+  { haze: C('#fff0ea'), glow: C('#fff3d4'), k: .42 }, { haze: C('#e2f3cf'), glow: C('#fff6c0'), k: .38 }, { haze: C('#ffcf9a'), glow: C('#ffcb80'), k: .42 }, { haze: C('#e3ecfb'), glow: C('#fff4ea'), k: .62 },
 ];
 const tA = new THREE.Color(), tB = new THREE.Color(), KEY = ['zen', 'sky', 'haze', 'glow', 'sun'];
 export const LIGHT = { zen: new THREE.Color(), sky: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), sun: new THREE.Color(), el: 0, az: 0, night: 0, dir: new THREE.Vector3() };
@@ -32,7 +32,7 @@ export function mixLight(season, time) {
 const tint = (c, t, k) => { c.r *= 1 + (t.r - 1) * k; c.g *= 1 + (t.g - 1) * k; c.b *= 1 + (t.b - 1) * k; };
 
 // ---------------------------------------------------------------- haze that glows towards the sun, on every material with fog
-// aliveFog: [0] sun direction in view space, strength  [1] glow colour, low mist  [2] world up in view space, camera height  [3] mist colour
+// aliveFog: [0] sun direction in view space, strength  [1] glow colour, low mist  [2] world up in view space, camera height  [3] mist colour, camera's place across the path
 export const fogData = new Float32Array(16);
 export function patchFog() {
   const K = THREE.ShaderChunk; if (K.fog_fragment.includes('aliveFog')) return;
@@ -41,9 +41,11 @@ export function patchFog() {
   K.fog_pars_fragment += '\n#ifdef USE_FOG\n varying vec3 vAliveView; uniform vec4 aliveFog[4];\n#endif\n';
   const was = K.fog_fragment; K.fog_fragment = was.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', `
     float aD = length( vAliveView ); vec3 aV = vAliveView / max( aD, 1e-3 ); float aS = max( dot( aV, aliveFog[0].xyz ), 0. ), aH = aliveFog[2].w + dot( vAliveView, aliveFog[2].xyz );
-    vec3 aC = fogColor + aliveFog[1].rgb * aliveFog[0].w * ( .30 * aS * aS + .55 * pow( aS, 9. ) );
-    float aM = aliveFog[1].w * exp( -max( aH, 0. ) * .55 ) * smoothstep( 26., 95., aD ); // low mist gathers in the distance, never at your feet
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( aC, aliveFog[3].rgb, aM * .5 ), max( fogFactor, aM ) );`);
+    float aF = max( fogFactor, .94 * smoothstep( 85., 165., aD ) ); float aR = length( vec2( vAliveView.x + aliveFog[3].w, ( aH - 3.2 ) * 1.3 ) ) / ( aD * .115 ); aF = max( aF, .93 * smoothstep( 50., 112., aD ) * exp( -aR * aR ) ); // round the middle of the corridor the last gates melt sooner, so it ends in light and not in a pale box
+    // clear air near and mid, the far end alone melts away
+    vec3 aC = fogColor + aliveFog[1].rgb * aliveFog[0].w * ( .10 * aS * aS + .40 * pow( aS, 14. ) );
+    float aM = aliveFog[1].w * exp( -max( aH, 0. ) * .55 ) * smoothstep( 45., 130., aD ); // low mist gathers in the distance, never at your feet
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( aC, aliveFog[3].rgb, aM * .5 ), max( aF, aM ) );`);
   if (K.fog_fragment === was) console.warn('[alive] three changed fog_fragment: plain fog only');
 }
 
@@ -53,7 +55,7 @@ uniform float uT,uGust;
 vec3 windAt(vec3 p){ float g=.5+.5*sin(p.x*.13+p.z*.07-uT*1.1+1.4*sin(p.z*.05+uT*.21)); g=g*g; return vec3(-.55-1.5*g-uGust*2.2, .25*sin(uT*.9+p.x*.6+p.z*.3)*g, .35+.6*sin(uT*.37+p.z*.09)); }`;
 export const HAZE = /* glsl */`
 uniform vec3 uSun,uSunCol,uGlow,uHaze,uSky;
-vec3 lit(vec3 c,float d,vec3 v,out float f){ f=1.-exp(-d*d*9e-5); float s=max(dot(v,uSun),0.); return mix(c,uHaze+uGlow*(.3*s*s+.5*pow(s,9.)),f); }`;
+vec3 lit(vec3 c,float d,vec3 v,out float f){ f=max(1.-exp(-d*d*1.4e-5),.94*smoothstep(85.,165.,d)); float s=max(dot(v,uSun),0.); return mix(c,uHaze+uGlow*(.10*s*s+.40*pow(s,14.)),f); }`;
 export const quad = (w = 1, h = 1) => new THREE.PlaneGeometry(w, h);
 export function instanced(geo, n, attrs = {}) {
   const g = new THREE.InstancedBufferGeometry(); g.index = geo.index; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.instanceCount = n;

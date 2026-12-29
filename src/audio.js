@@ -63,14 +63,30 @@ export function initAudio(bus, opts = {}) {
     return s;
   }
 
+  // the tower bell is made here from its own overtones, like a big temple bell: a low hum, a slow beat, a soft wooden knock
+  const cast = (secs, hum) => {
+    const r = 48000, n = Math.round(secs * r), b = new AudioBuffer({ length: n, sampleRate: r, numberOfChannels: 1 }), d = b.getChannelData(0), F = [[hum, 1, 1], [hum * 1.008, .5, 1], [hum * 2.01, .62, .7], [hum * 2.74, .4, .45], [hum * 3.9, .25, .3], [hum * 5.3, .16, .18], [hum * 7.1, .09, .1]]; let top = 0;
+    for (const [f, a, l] of F) { const w = 2 * Math.PI * f / r, q = Math.exp(-4.6 / (secs * l * r)); let e = a; for (let i = 0; i < n; i++) { d[i] += Math.sin(w * i) * e; e *= q; } }
+    let lp = 0; for (let i = 0; i < n; i++) { lp += ((Math.random() * 2 - 1) - lp) * .12; const t = i / r; d[i] = d[i] * Math.min(1, t / .004) * Math.min(1, (n - i) / 2400) + lp * 1.6 * Math.exp(-t * 60); top = Math.max(top, Math.abs(d[i])); }
+    for (let i = 0; i < n; i++) d[i] *= .8 / top; return b;
+  };
+
+  // unpack every sound while the game loads: doing it on the first key press made the start of the run stutter
+  const unpacked = fetched.then(async () => {
+    if (opts.context || typeof OfflineAudioContext === 'undefined') return;
+    buf.bell_deep = cast(3.6, 98); buf.bell_toll = cast(1.5, 131);
+    const off = new OfflineAudioContext(2, 48000, 48000);
+    await Promise.all(Object.keys(bytes).map(async n => { buf[n] = await off.decodeAudioData(bytes[n].slice(0)); }));
+  }).catch(warn);
+
   function boot() {
     if (booting) return booting;
     try {
       if (!ctx) ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
       graph();
     } catch (e) { warn(e); return (booting = Promise.resolve()); }
-    booting = fetched.then(async () => {
-      await Promise.all(Object.keys(bytes).map(async n => { buf[n] = await ctx.decodeAudioData(bytes[n].slice(0)); }));
+    booting = unpacked.then(async () => {
+      await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await ctx.decodeAudioData(bytes[n].slice(0)); }));
       const when = ctx.currentTime + (opts.context ? 0 : .1);
       for (const n of MUSIC) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
       for (const n of BEDS) { layer[n] = gain(0, amb); loopSource(n, layer[n], when); }
@@ -200,8 +216,12 @@ export function initAudio(bus, opts = {}) {
     gauntletFail() { tension = false; play('g_fail', .85, 1, .5); },
     shrine(d) { play('shrine', .85, 1, 0, d.x); dip(duck, .5, 1.6, .8); },
     learn() { play('learn', .85); dip(duck, .5, 1.0); },
-    meterFull() { play('meter_full', .85); },
-    event() { play('tower_fall', 1); dip(duck, .35, 3.2, 1.0, .2); },
+    meterFull() { play('meter_full', .5); play('bell_deep', 1); dip(duck, .6, .5, .6); },
+    bellToll(d) { play('bell_toll', .13 + .2 * d.power, .98 + .1 * d.power, 0, undefined, true); },   // low, under the music, a little nearer the longer it waits
+    bellBurst() { play('bell_deep', .7, 1.35); play('hit_metal', .9, .62); play('shield_break', .6, .8); },
+    eventWait() { play('ui', .6, .7); },
+    crash() { play('hit_wood1', 1, .5); play('hit_wood2', .8, .62, .07); }, // the weight of it, exactly when it lands on the path
+    towerFall() { play('tower_fall', 1); dip(duck, .35, 3.2, 1.0, .2); },
     gate(d) {
       const boss = d.boss || /boss/.test(kindOf(d));
       play(boss ? 'gate_boss' : 'gate', .9); dip(duck, boss ? .4 : .65, boss ? 2.2 : 1.2, .8, .1);
@@ -246,6 +266,6 @@ export function initAudio(bus, opts = {}) {
     start, update,
     setMuted(b) { muted = !!b; if (out) ramp(out.gain, muted ? 0 : 1, .02); },
     click(confirm) { play(confirm ? 'ui_confirm' : 'ui', .8); },
-    debug: { get ctx() { return ctx; }, get ready() { return ready; }, get master() { return master; }, buf, played, target },
+    unpacked, debug: { get ctx() { return ctx; }, get ready() { return ready; }, get master() { return master; }, buf, played, target },
   };
 }

@@ -1,15 +1,15 @@
 // Words, numbers and gauges over the picture. Cream paper, ink and vermilion. English only: no Japanese lettering
 // anywhere until a Japanese reader has checked it, so big moments get a brush-ink ring instead (see stamp).
-import { SKILLS } from './sim.js';
+import { SKILLS } from './sim.js'; import { createBell, POWER_MOVE } from './bell.js';
 const CSS = `
 #hud,#hud *{box-sizing:border-box;margin:0}
 #hud{--ink:#2b2030;--paper:#fdf4e3;--red:#d8391f;--gold:#f2b233;position:fixed;inset:0;pointer-events:none;color:var(--paper);font:800 20px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums}
-#hud .play,#hud .screen,#hud .hint,#hud .says,#hud .near,#hud .stamp,#hud .call,#hud .meter,#hud .age,#hud .pw{will-change:transform,opacity}
-#hud.warm .play,#hud.warm .screen,#hud.warm .hint,#hud.warm .says,#hud.warm .near,#hud.warm .stamp,#hud.warm .call,#hud.warm .pw{opacity:.02!important;visibility:visible!important;display:block!important;transition:none!important}#hud.warm .title{opacity:1!important}
+#hud .play,#hud .screen,#hud .hint,#hud .says,#hud .near,#hud .stamp,#hud .move,#hud .marker,#hud .edge,#hud .shock,#hud .meter,#hud .age,#hud .pw{will-change:transform,opacity}
+#hud.warm .play,#hud.warm .screen,#hud.warm .hint,#hud.warm .says,#hud.warm .near,#hud.warm .stamp,#hud.warm .move,#hud.warm .marker,#hud.warm .edge,#hud.warm .shock,#hud.warm .pw{opacity:.02!important;visibility:visible!important;display:block!important;transition:none!important}#hud.warm .title{opacity:1!important}
 #hud .play{position:absolute;inset:0;opacity:0;transition:opacity .4s}#hud .play.on{opacity:1}
 #hud .out{text-shadow:0 0 3px var(--ink),0 0 3px var(--ink),0 2px 6px rgba(43,32,48,.75)}
 #hud .age{position:absolute;left:26px;top:22px;width:124px;height:124px}
-#hud .age svg{position:absolute;inset:0;filter:drop-shadow(0 3px 6px rgba(43,32,48,.4))}
+#hud .age svg{position:absolute;inset:0}
 #hud .age .n{position:absolute;inset:27px 0 auto;text-align:center;font-size:47px;font-weight:900;color:var(--ink);letter-spacing:-.03em}
 #hud .age .l{position:absolute;inset:78px 0 auto;text-align:center;font-size:14px;color:var(--ink)}
 #hud .age.pop{animation:pop .5s}@keyframes pop{30%{transform:scale(1.22) rotate(-4deg)}}
@@ -28,10 +28,20 @@ const CSS = `
 #hud .pw{position:relative;width:66px;height:66px;display:none}#hud .pw.on{display:block}
 #hud .pw svg{position:absolute;inset:0}#hud .pw .ring{transition:none}
 #hud .pw b{position:absolute;right:-3px;bottom:-4px;font-size:16px;background:var(--ink);border-radius:10px;padding:2px 7px}
-#hud .meter{position:absolute;right:30px;bottom:26px;width:96px;height:118px;filter:drop-shadow(0 3px 6px rgba(43,32,48,.45))}
-#hud .meter.full{animation:ready 1s ease-in-out infinite}@keyframes ready{50%{transform:scale(1.09)}}
-#hud .call{position:absolute;right:138px;bottom:60px;font-size:23px;text-align:right;opacity:0;transition:opacity .25s;white-space:nowrap}
-#hud .call.on{opacity:1}#hud kbd{font:inherit;font-size:.86em;background:var(--paper);color:var(--ink);border-radius:7px;padding:1px 10px 3px;text-shadow:none;box-shadow:0 2px 0 rgba(43,32,48,.65)}
+#hud .meter{position:absolute;left:auto;top:auto;right:0;bottom:0}
+#hud .marker{position:absolute;inset:auto;left:50%;top:14.5%;height:10.4vh;width:16.64vh;margin-left:-8.32vh;opacity:0}
+#hud .edge{position:absolute;right:0;top:0;bottom:0;width:8vw;opacity:0;background:linear-gradient(to left,rgba(255,196,64,.85),rgba(255,170,40,.28) 45%,transparent)}
+#hud .shock{position:absolute;right:calc(17vh - 60vh);bottom:calc(14vh - 60vh);width:120vh;height:120vh;border-radius:50%;border:1.6vh solid #ffcf5a;opacity:0}#hud .shock.go{animation:shock .7s cubic-bezier(.15,.7,.4,1)}@keyframes shock{0%{opacity:.95;transform:scale(.08)}60%{opacity:.4}100%{opacity:0;transform:scale(1)}}
+#hud .move{position:absolute;left:0;right:0;top:6%;text-align:center;opacity:0}
+#hud .move .w{position:relative;display:inline-block;font-size:min(10vh,11vw);line-height:1.12;font-weight:900;letter-spacing:-.035em;padding:0 .3em;color:#ffc93f;-webkit-text-stroke:.15em var(--ink);paint-order:stroke fill;font-style:italic}
+#hud .move .w span{display:block;will-change:transform,opacity}#hud .move .a{clip-path:polygon(0 -20%,100% -20%,100% 40%,78% 58%,64% 36%,47% 62%,31% 40%,16% 60%,0 46%)}#hud .move .b{position:absolute;inset:0;padding:0 .3em;clip-path:polygon(0 46%,16% 60%,31% 40%,47% 62%,64% 36%,78% 58%,100% 40%,100% 130%,0 130%)}
+#hud .move kbd{display:block;width:max-content;margin:.1vh auto 0;font-size:3.7vh;font-weight:900}
+#hud .move.go{animation:move 1.2s linear}@keyframes move{0%{opacity:0;transform:scale(2.7) rotate(-9deg)}9%{opacity:1;transform:scale(.93) rotate(-3deg)}13%{transform:translate(7px,-5px) rotate(-3.6deg)}17%{transform:translate(-6px,4px) rotate(-2.5deg)}21%{transform:translate(4px,2px) rotate(-3.3deg)}26%{transform:rotate(-3deg)}82%{opacity:1;transform:scale(1.03) rotate(-3deg)}100%{opacity:0;transform:scale(1.12) rotate(-3deg)}}
+#hud .move.crack{animation:crack .62s ease-out}#hud .move.crack kbd{visibility:hidden}#hud .move.crack .a{animation:crackA .62s cubic-bezier(.3,0,.8,.6)}#hud .move.crack .b{animation:crackB .62s cubic-bezier(.3,0,.8,.6)}
+@keyframes crack{0%,70%{opacity:1;transform:rotate(-3deg)}100%{opacity:0;transform:rotate(-3deg)}}@keyframes crackA{0%,18%{transform:none}100%{transform:translate(-1.3em,-.7em) rotate(-13deg)}}@keyframes crackB{0%,18%{transform:none}100%{transform:translate(1.3em,.55em) rotate(12deg)}}
+@media (prefers-reduced-motion:reduce){#hud .move.go{animation:calm 1.2s linear}#hud .move.crack,#hud .move.crack .a,#hud .move.crack .b,#hud .shock.go{animation:none}@keyframes calm{0%,100%{opacity:0}15%,80%{opacity:1}}}
+@keyframes ready{50%{transform:scale(1.09)}}
+#hud kbd{font:inherit;font-size:.86em;background:var(--paper);color:var(--ink);border-radius:7px;padding:1px 10px 3px;text-shadow:none;box-shadow:0 2px 0 rgba(43,32,48,.65)}
 #hud .says{position:absolute;left:50%;translate:-50% 0;width:max-content;max-width:80vw;padding:8px 26px 11px;border-radius:20px;background:rgba(43,32,48,.62);top:13%;text-align:center;font-size:34px;font-weight:900;opacity:0;transform:translateY(-8px);transition:opacity .2s,transform .2s}
 #hud .says.on{opacity:1;transform:none}#hud .says.aside{left:80%;top:24%}#hud .says small{display:block;font-size:20px;margin-top:3px}
 #hud .near{position:absolute;left:50%;top:auto;bottom:34%;font-size:25px;opacity:0;white-space:nowrap}#hud .near.go{animation:near .7s ease-out}
@@ -85,8 +95,9 @@ export function createHud(root = document.body) {
     <div class="cost out">Next hit <b>+1</b></div><div class="pips" aria-label="Close calls in a row"><i></i><i></i><i></i><i></i><i></i></div>
     <div class="score out"><div class="n">0</div><div class="r"><span><i class="coin"></i><b class="c">0</b></span><span><svg class="star" viewBox="0 0 24 24"><path d="M12 1.5l3.1 7 7.4.7-5.6 5 1.7 7.4L12 17.700l-6.600 3.900 1.700-7.400-5.600-5 7.400-.7z" fill="#9fe0ff" stroke="#2b2030" stroke-width="1.600"/></svg><b class="x">0</b> XP</span></div></div>
     <div class="powers">${Object.entries(ICON).map(([k, [c, g]]) => `<div class="pw" data-k="${k}"><svg viewBox="0 0 66 66"><circle cx="33" cy="33" r="31" fill="${c}" stroke="#2b2030" stroke-width="3"/><g fill="none" stroke="#fdf4e3" stroke-linecap="round" stroke-linejoin="round">${g}</g><circle class="ring" cx="33" cy="33" r="27.500" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="173 173" transform="rotate(-90 33 33)"/></svg><b></b></div>`).join('')}</div>
-    <div class="call out">Bring down the tower <kbd>E</kbd></div>
-    <svg class="meter" viewBox="0 0 96 118" role="img" aria-label="Tower meter"><defs><clipPath id="bell"><path d="M48 14c18 0 27 13 28 32 1 24 3 34 10 44v8H10v-8c7-10 9-20 10-44 1-19 10-32 28-32z"/></clipPath></defs><g clip-path="url(#bell)"><rect width="96" height="118" fill="rgba(43,32,48,.62)"/><rect class="fill" x="0" y="98" width="96" height="86" fill="#f2b233"/></g><path d="M48 14c18 0 27 13 28 32 1 24 3 34 10 44v8H10v-8c7-10 9-20 10-44 1-19 10-32 28-32z" fill="none" stroke="#fdf4e3" stroke-width="4.500"/><path d="M41 14a7 7 0 0 1 14 0M21 52h54M16 82h64" fill="none" stroke="#fdf4e3" stroke-width="3.500"/></svg>
+    <div class="edge"></div><div class="shock"></div><canvas class="marker" width="320" height="200" aria-hidden="true"></canvas>
+    <div class="move"><div class="w"><span class="a">${POWER_MOVE}</span><span class="b" aria-hidden="true">${POWER_MOVE}</span></div><kbd>E</kbd></div>
+    <canvas class="meter" role="img" aria-label="${POWER_MOVE} bell"></canvas>
     <div class="stamp gold">${brush('#f2b233')}</div><div class="stamp ink">${brush('#2b2030')}</div><div class="stamp red">${brush('#d8391f')}</div><div class="says out"></div><div class="near out"></div></div>
   <div class="hint" role="status"></div>
   <div class="screen title on"><div class="in"><h1>Dashi<br>Dodge</h1><p class="sub out">Run the torii path. A hit will not stop you. It makes you older.</p>
@@ -97,7 +108,9 @@ export function createHud(root = document.body) {
   <div class="screen sum" role="dialog" aria-label="Your run"><div class="card"><div>Score</div><div class="big">0</div><div class="delta"></div><dl></dl><div class="new"></div><div class="menu"></div><div class="left"></div></div></div>`;
   root.append(el);
   const $ = s => el.querySelector(s), last = {}, arc = $('.arc'), pips = [...el.querySelectorAll('.pips i')], pw = {}; for (const d of el.querySelectorAll('.pw')) pw[d.dataset.k] = { d, ring: d.querySelector('.ring'), n: d.querySelector('b'), was: -1 };
-  const N = { age: $('.age .n'), ageBox: $('.age'), cost: $('.cost'), score: $('.score .n'), coins: $('.c'), xp: $('.x'), fill: $('.fill'), meter: $('.meter'), call: $('.call'), says: $('.says'), near: $('.near'), stamp: { gold: $('.stamp.gold'), ink: $('.stamp.ink'), red: $('.stamp.red') }, hint: $('.hint') };
+  const N = { age: $('.age .n'), ageBox: $('.age'), cost: $('.cost'), score: $('.score .n'), coins: $('.c'), xp: $('.x'), meter: $('.meter'), shock: $('.shock'), move: $('.move'), moveKey: $('.move kbd'), says: $('.says'), near: $('.near'), stamp: { gold: $('.stamp.gold'), ink: $('.stamp.ink'), red: $('.stamp.red') }, hint: $('.hint') };
+  const bell = createBell(N.meter, $('.marker'), $('.edge'), p => api.ontoll?.(p)), KEY = { keys: 'E', mouse: 'E', pad: 'Y', touch: 'Tap' };
+  const word = c => { N.move.classList.remove('go', 'crack'); void N.move.offsetWidth; if (c) N.move.classList.add(c); };
   const screens = { title: $('.title'), pause: $('.pause'), shrine: $('.shrine'), sum: $('.sum') }; let items = [], box = null, sel = 0, ts, th;
   const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } }, again = e => { e.classList.remove('go', 'pop'); void e.offsetWidth; };
   const mark = () => { for (let i = 0; i < box.children.length; i++) box.children[i].classList.toggle('sel', i === sel); };
@@ -109,20 +122,23 @@ export function createHud(root = document.body) {
     // a brush-ink ring for the big beats. Swap in checked characters here later: stamp(beat) is the only door.
     stamp(beat) { const c = beat === 'hit' || beat === 'end' ? 'ink' : beat === 'near' ? 'red' : 'gold'; for (const k in N.stamp) again(N.stamp[k]); N.stamp[c].classList.add('go'); },
     says(t, small = '', ms = 1500, aside = false) { clearTimeout(ts); N.says.classList.toggle('aside', aside); N.says.textContent = t; if (small) { const s = document.createElement('small'); s.textContent = small; N.says.append(s); } N.says.classList.add('on'); ts = setTimeout(() => N.says.classList.remove('on'), ms); },
+    // the bell is full: ring, shock ring and the name of the move. When it is used the name cracks in two with the bell.
+    bell, ontoll: null, bellFull(device) { bell.full(); again(N.shock); if (!bell.state.calm) N.shock.classList.add('go'); N.moveKey.textContent = KEY[device] || 'E'; N.says.classList.remove('on'); word('go'); }, bellFire() { bell.fire(); word('crack'); },
     near(t) { N.near.textContent = t; again(N.near); N.near.classList.add('go'); },
+    unhint() { clearTimeout(th); N.hint.classList.remove('on'); },
     hint(html, ms = 4200) { clearTimeout(th); N.hint.innerHTML = html; N.hint.classList.add('on'); th = setTimeout(() => N.hint.classList.remove('on'), ms); },
-    clear() { clearTimeout(ts); clearTimeout(th); N.says.classList.remove('on'); N.hint.classList.remove('on'); again(N.near); for (const k in N.stamp) again(N.stamp[k]); },
+    clear() { clearTimeout(ts); clearTimeout(th); N.says.classList.remove('on'); N.hint.classList.remove('on'); again(N.near); for (const k in N.stamp) again(N.stamp[k]); again(N.shock); word(''); bell.reset(); },
     // paint every panel and letter once behind the loading screen, or the first one shown costs half a second
     async warm(sim) {
       const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 +.,?!'; api.shrine(sim, () => {}); api.summary({ score: 1234567890, was: 5, dist: 9, age: 61, coins: 2, near: 3, xp: 4, line: abc }, [['Run again', () => {}]]); api.pause([[abc, () => {}]]); api.hint(abc + '<kbd>' + abc + '</kbd>'); api.says(abc, abc); api.near(abc); N.near.classList.remove('go');
-      api.show('title'); el.classList.add('warm'); const next = () => new Promise(f => requestAnimationFrame(() => setTimeout(f, 30))); for (let i = 0; i < 5; i++) { N.age.textContent = '3456789'[i] + '8'; N.score.textContent = N.xp.textContent = N.coins.textContent = '0123456789,'.slice(i * 2); await next(); } el.classList.remove('warm'); for (const k in last) delete last[k]; api.clear(); await next();
+      api.show('title'); el.classList.add('warm'); const fake = { meter: 1, eventReady: true, asked: false }; api.bellFull('keys'); const next = () => new Promise(f => requestAnimationFrame(() => setTimeout(f, 30))); for (let i = 0; i < 5; i++) { N.age.textContent = '3456789'[i] + '8'; N.score.textContent = N.xp.textContent = N.coins.textContent = '0123456789,'.slice(i * 2); await next(); } for (let i = 0; i < 16; i++) { if (i === 11) api.bellFire(); fake.eventReady = i % 5 < 3; fake.asked = i % 5 === 4; bell.update(i === 8 ? 9 : 0.12, fake, ['keys', 'pad', 'touch'][i % 3]); await next(); } el.classList.remove('warm'); for (const k in last) delete last[k]; api.clear(); await next();
     },
     pause(list, at) { menu($('.pause .menu'), list, at); api.show('pause'); },
     nav(d) { if (items.length) { sel = (sel + d + items.length) % items.length; mark(); } }, confirm() { items[sel]?.[1](); },
     shrine(sim, f) {
       const h = sim.shrine, row = (a, b, c) => `<span>${a}</span><span>${b}</span><small>${c}</small>`, list = []; h.nameOf = null;
       for (let i = 0; i < h.n; i++) { const k = SKILLS[h.offers[i]]; list.push([row(k.name, k.xp + ' XP', k.does + (k.young ? '. Only learned before 35' : '')), f]); }
-      list.push([row(h.sure ? 'Sure? Press again' : 'Give five years', '+5 years', h.n ? 'Learn ' + SKILLS[h.offers[0]].name.toLowerCase() + ' for free' : 'Fill the tower meter'), f], [row('Run on', '', 'Keep what you have'), f]);
+      list.push([row(h.sure ? 'Sure? Press again' : 'Give five years', '+5 years', h.n ? 'Learn ' + SKILLS[h.offers[0]].name.toLowerCase() + ' for free' : `Fill the ${POWER_MOVE} bell`), f], [row('Run on', '', 'Keep what you have'), f]);
       menu($('.shrine .menu'), list, h.sel, i => { if (h.sel !== i) { h.sel = i; h.sure = false; h.note = ''; api.shrineNote(sim); } });
       $('.have').textContent = `You have ${num(sim.xp)} XP. Skills last the whole run.`; api.shrineNote(sim); if (api.screen !== 'shrine') api.show('shrine');
     },
@@ -134,7 +150,7 @@ export function createHud(root = document.body) {
       const cost = sim.deaths + 1, end = sim.age + cost >= 70; set('cost', end ? -cost : cost, () => { N.cost.classList.toggle('last', end); N.cost.innerHTML = end ? '<b>Last life</b>' : `Next hit <b>+${cost}</b>`; });
       set('streak', sim.streak, v => { for (let i = 0; i < 5; i++) pips[i].classList.toggle('on', i < v); });
       set('score', Math.floor(sim.score), v => { N.score.textContent = num(v); }); set('coins', sim.coinsGot, v => { N.coins.textContent = num(v); }); set('xp', Math.floor(sim.xp), v => { N.xp.textContent = num(v); });
-      set('meter', Math.round(sim.meter * 50), v => { N.fill.setAttribute('y', 98 - v / 50 * 86); N.meter.classList.toggle('full', v >= 50); }); set('call', sim.eventReady, v => N.call.classList.toggle('on', v));
+
       for (const k in pw) { const p = sim.powers[k], w = pw[k], v = p.on ? (p.t > 0 ? Math.ceil(p.t / p.full * 60) : 60) + p.n * 100 : -1; if (v !== w.was) { w.was = v; w.d.classList.toggle('on', p.on); if (p.on) { w.ring.style.strokeDashoffset = 173 - 173 * (v % 100) / 60; w.n.textContent = p.n > 1 ? 'x' + p.n : ''; w.n.style.display = p.n > 1 ? '' : 'none'; } } }
     },
   };

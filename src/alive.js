@@ -16,11 +16,11 @@ export async function buildAlive(scene, q = 'high') {
   const relight = () => {
     const L = mixLight(season, time); if (!sun) scene.traverse(o => { if (o.isDirectionalLight && (!sun || o.intensity > sun.intensity)) sun = o; });
     const white = Math.max(0, season - 2) * (1 - L.night); L.glow.multiplyScalar(1 - .6 * white); L.haze.multiplyScalar(1 - .3 * white); // sunlit snow is bright enough already
-    U.uSeason.value = season; U.uNight.value = L.night; U.uSunCol.value.copy(L.sun); U.uGlow.value.copy(L.glow); U.uHaze.value.copy(L.haze); U.uSky.value.copy(L.sky); U.uZen.value.copy(L.zen); const W = scene.userData.light; U.uSun.value.copy(W ? W.dir : L.dir).normalize(); // one sun for everyone: the world casts the shadows, the sky shows where they come from
-    scene.background = null; if (!scene.fog?.isFogExp2) scene.fog = new THREE.FogExp2(0xffffff, .0085); scene.fog.color.copy(L.haze); scene.fog.density = .0066 + .0014 * L.night + .0010 * Math.max(0, season - 2);
+    U.uSeason.value = season; U.uNight.value = L.night; U.uSunCol.value.copy(L.sun); U.uGlow.value.copy(L.glow); U.uHaze.value.copy(L.haze); U.uSky.value.copy(L.sky); U.uZen.value.copy(L.zen); const W = scene.userData.light; U.uSun.value.copy(W ? W.glow || W.dir : L.dir).normalize(); // one sun for everyone: the world casts the shadows, the sky shows where they come from
+    scene.background = null; if (!scene.fog?.isFogExp2) scene.fog = new THREE.FogExp2(0xffffff, .0085); scene.fog.color.copy(L.haze); scene.fog.density = .0036 + .0012 * L.night + .0008 * Math.max(0, season - 2);
     fogData[4] = L.glow.r; fogData[5] = L.glow.g; fogData[6] = L.glow.b; tmp.copy(L.haze).multiplyScalar(1.04); fogData[12] = tmp.r; fogData[13] = tmp.g; fogData[14] = tmp.b; dirty = false;
   };
-  const near = () => burst.fire('near', last.x, last.y + .9, -last.s), last = { x: 0, y: 0, s: 0 }; bus.addEventListener('near', near);
+  const near = () => burst.fire('near', aura.centre.x, aura.centre.y, aura.centre.z), last = { x: 0, y: 0, s: 0 }; bus.addEventListener('near', near);
   bus.addEventListener('land', () => { if (U.uRavine.value > .5) burst.fire('splash', last.x + .9, 0, -last.s - .4); }); bus.addEventListener('power', e => { if (e.detail?.kind === 'purge') burst.fire('purge', last.x, 0, -last.s); });
   // The world moves up and down past the chef when the path drops into the ravine or climbs out. Follow it, so water and fallen petals stay on their ground.
   const lv = { rav: -4.5, cur: 0, y: 0, edge: 1e9, still: 1, show: 0 }; let world = null, had = false, evAt = -99; bus.addEventListener('event', () => { evAt = clock; });
@@ -40,7 +40,7 @@ export async function buildAlive(scene, q = 'high') {
       const ds = st.s - lastS; if (ds < -.5 || ds > 40) { for (const p of past) { p[0] = st.x; p[1] = st.y; } lastS = Math.floor(st.s); } else while (st.s - lastS >= 1) { const e = past.pop(); e[0] = st.x; e[1] = st.y; past.unshift(e); lastS++; }
       const f = st.s - lastS, A = U.uPast.value; A[0].set(st.x, st.y); for (let i = 1; i < PAST; i++) { const a = past[i - 1], b = past[Math.min(i, PAST - 1)]; A[i].set(a[0] + (b[0] - a[0]) * (1 - f), a[1] + (b[1] - a[1]) * (1 - f)); }
       const g = Math.sin(clock * .23) * Math.sin(clock * .071 + 1.3); gust += (smooth(.55, .9, g) - gust) * (1 - Math.exp(-dt * 1.5)); U.uGust.value = gust; const rv = st.route === 'ravine' ? 1 : 0; U.uRavine.value += (rv - U.uRavine.value) * (1 - Math.exp(-dt * 2.2));
-      if (camera) { const e = camera.matrixWorld.elements; U.uSide.value = smooth(.22, .82, e[8]); view.copy(U.uSun.value).transformDirection(camera.matrixWorldInverse); fogData[0] = view.x; fogData[1] = view.y; fogData[2] = view.z; fogData[3] = 1; up.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); fogData[8] = up.x; fogData[9] = up.y; fogData[10] = up.z; fogData[11] = camera.position.y; fogData[7] = .22 + .34 * U.uRavine.value + .12 * U.uNight.value; }
+      if (camera) { const e = camera.matrixWorld.elements; U.uSide.value = smooth(.22, .82, e[8]); view.copy(U.uSun.value).transformDirection(camera.matrixWorldInverse); fogData[0] = view.x; fogData[1] = view.y; fogData[2] = view.z; fogData[3] = 1; up.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); fogData[8] = up.x; fogData[9] = up.y; fogData[10] = up.z; fogData[11] = camera.position.y; fogData[15] = camera.position.x + 80 * U.uSide.value; fogData[7] = .10 + .26 * U.uRavine.value + .10 * U.uNight.value; }
       levels(dt, st); water.update(dt, st, lv); aura.update(dt, st, clock); living.update(clock, st, scene); burst.flush();
     },
   };
