@@ -1,0 +1,353 @@
+{
+ "crate_fish": {
+  "w": 2.358,
+  "h": 1.0,
+  "d": 1.2,
+  "gap": 0,
+  "measured": true
+ },
+ "barrel_roll": {
+  "w": 2.2,
+  "h": 1.05,
+  "d": 1.06,
+  "gap": 0,
+  "spin": "spin",
+  "spin_height": 0.525,
+  "measured": true
+ },
+ "basket_bamboo": {
+  "w": 1.913,
+  "h": 0.95,
+  "d": 1.398,
+  "gap": 0,
+  "measured": true
+ },
+ "pan_hot": {
+  "w": 2.114,
+  "h": 0.9,
+  "d": 1.51,
+  "gap": 0,
+  "measured": true
+ },
+ "board_knives": {
+  "w": 2.2,
+  "h": 1.08,
+  "d": 0.646,
+  "gap": 0,
+  "measured": true
+ },
+ "beam_noren": {
+  "w": 2.75,
+  "h": 2.96,
+  "d": 1.26,
+  "gap": 1.15,
+  "measured": true
+ },
+ "pole_bamboo": {
+  "w": 2.782,
+  "h": 2.77,
+  "d": 1.237,
+  "gap": 1.12,
+  "measured": true
+ },
+ "cart_noodle": {
+  "w": 2.62,
+  "h": 3.333,
+  "d": 1.989,
+  "gap": 0,
+  "measured": true
+ },
+ "lantern_fallen": {
+  "w": 2.6,
+  "h": 3.15,
+  "d": 2.5,
+  "gap": 0,
+  "measured": true
+ },
+ "puddle_soy": {
+  "w": 2.108,
+  "h": 0.04,
+  "d": 2.579,
+  "gap": 0,
+  "slippery": true,
+  "measured": true
+ },
+ "coin_dashi": {
+  "w": 0.7,
+  "h": 0.7,
+  "d": 0.173,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_magnet": {
+  "w": 0.899,
+  "h": 0.942,
+  "d": 0.268,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_shield": {
+  "w": 0.928,
+  "h": 0.928,
+  "d": 0.466,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_dash": {
+  "w": 0.873,
+  "h": 0.731,
+  "d": 0.3,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_slow": {
+  "w": 0.64,
+  "h": 0.95,
+  "d": 0.64,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_multi": {
+  "w": 0.8,
+  "h": 0.895,
+  "d": 0.445,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_fortune": {
+  "w": 0.62,
+  "h": 0.98,
+  "d": 0.686,
+  "gap": 0,
+  "measured": true
+ },
+ "pick_purge": {
+  "w": 0.817,
+  "h": 0.982,
+  "d": 0.815,
+  "gap": 0,
+  "measured": true
+ },
+ "lucky_cat": {
+  "w": 0.916,
+  "h": 1.177,
+  "d": 0.921,
+  "gap": 0,
+  "nodes": [
+   "paw_l"
+  ],
+  "measured": true
+ },
+ "_note": {
+  "status": "measured: true means taken from the finished mesh; others planned",
+  "units": "metres",
+  "origin": "floor centre; pickups floor at y=0 too, lift them yourself",
+  "gap": "clear height underneath"
+ },
+ "crate_fish_old": {
+  "w": 2.358,
+  "h": 1.0,
+  "d": 1.2,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "jaw",
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.81,
+   1.46,
+   1.02
+  ]
+ },
+ "barrel_roll_old": {
+  "w": 2.2,
+  "h": 1.05,
+  "d": 1.06,
+  "gap": 0,
+  "spin": "spin",
+  "spin_height": 0.525,
+  "measured": true,
+  "nodes": [
+   "spin",
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.61,
+   1.08,
+   1.08
+  ]
+ },
+ "beam_noren_old": {
+  "w": 2.75,
+  "h": 2.96,
+  "d": 1.26,
+  "gap": 1.15,
+  "measured": true,
+  "nodes": [
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.88,
+   2.01,
+   2.96
+  ]
+ },
+ "pole_bamboo_old": {
+  "w": 2.782,
+  "h": 2.77,
+  "d": 1.237,
+  "gap": 1.12,
+  "measured": true,
+  "nodes": [
+   "eye_glow",
+   "lid",
+   "tooth_upper",
+   "tooth_lower",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   3.04,
+   1.92,
+   2.76
+  ]
+ },
+ "cart_noodle_old": {
+  "w": 2.62,
+  "h": 3.333,
+  "d": 1.989,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.97,
+   2.53,
+   3.33
+  ]
+ },
+ "lantern_fallen_old": {
+  "w": 2.6,
+  "h": 3.15,
+  "d": 2.5,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.52,
+   2.88,
+   3.32
+  ]
+ },
+ "basket_bamboo_old": {
+  "w": 1.913,
+  "h": 0.95,
+  "d": 1.398,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   1.91,
+   1.67,
+   1.06
+  ]
+ },
+ "pan_hot_old": {
+  "w": 2.114,
+  "h": 0.9,
+  "d": 1.51,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "jaw",
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.11,
+   1.59,
+   1.45
+  ]
+ },
+ "board_knives_old": {
+  "w": 2.2,
+  "h": 1.08,
+  "d": 0.646,
+  "gap": 0,
+  "measured": true,
+  "nodes": [
+   "tooth_upper",
+   "tooth_lower",
+   "eye_glow",
+   "lid",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.61,
+   1.34,
+   1.3
+  ]
+ },
+ "puddle_soy_old": {
+  "w": 2.108,
+  "h": 0.04,
+  "d": 2.579,
+  "gap": 0,
+  "slippery": true,
+  "measured": true,
+  "nodes": [
+   "eye_glow",
+   "lid",
+   "tooth_upper",
+   "tooth_lower",
+   "limb_l",
+   "limb_r"
+  ],
+  "full": [
+   2.17,
+   2.58,
+   0.6
+  ]
+ }
+}

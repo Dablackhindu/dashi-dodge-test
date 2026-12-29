@@ -1,0 +1,78 @@
+// Values every alive layer shares by reference: time, wind, sun, haze, the chef's last few metres. Plus small shader helpers.
+import * as THREE from 'three';
+export const PAST = 9; // where the chef was, one sample a metre: x in .x, how close to the ground in .y
+export const U = {
+  uT: { value: 0 }, uGust: { value: 0 }, uSeason: { value: 0 }, uRavine: { value: 0 },
+  uSun: { value: new THREE.Vector3(0.16, 0.42, -0.89).normalize() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uZen: { value: new THREE.Color() },
+  uNight: { value: 0 }, uChef: { value: new THREE.Vector4() }, uPast: { value: Array.from({ length: PAST }, () => new THREE.Vector2()) }, uMap: { value: null }, uSide: { value: 0 }, uEdge: { value: new THREE.Vector2(1e9, 1) }, // where the ground next changes level, and 1 while it is not moving
+};
+export const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+export const sat = v => v < 0 ? 0 : v > 1 ? 1 : v, smooth = (a, b, x) => { const t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// ---------------------------------------------------------------- light by time of day and season
+// dawn gold (the target picture), clear day, sunset, lantern dusk. After the fourth it starts again.
+const C = h => new THREE.Color(h), hdr = (h, k) => C(h).multiplyScalar(k);
+const DAY = [
+  { zen: hdr('#8fb4e8', .95), sky: hdr('#ffd9c4', 1), haze: hdr('#ffe2c2', 1), glow: hdr('#ffe3a2', 1.2), sun: hdr('#ffd79a', 1), el: .44, az: .17, night: 0 },
+  { zen: hdr('#4f9df2', 1), sky: hdr('#bfe2ff', 1), haze: hdr('#dcecf2', 1), glow: hdr('#fff3cf', 1.0), sun: hdr('#fff0d2', 1), el: .62, az: .30, night: 0 },
+  { zen: hdr('#7a62c0', .8), sky: hdr('#ffa071', 1), haze: hdr('#ffab84', .95), glow: hdr('#ff9a48', 1.35), sun: hdr('#ff9e58', 1), el: .24, az: -.14, night: .25 },
+  { zen: hdr('#1a2c70', .5), sky: hdr('#5b78c8', .55), haze: hdr('#6c8bcb', .46), glow: hdr('#b9ccff', .5), sun: hdr('#a9b6ff', .6), el: .5, az: .22, night: 1 },
+];
+const TINT = [ // blossom, summer green, red maple, snow : haze tint, glow tint, how much
+  { haze: C('#ffe0cf'), glow: C('#fff0c4'), k: .42 }, { haze: C('#e2f3cf'), glow: C('#fff6c0'), k: .38 }, { haze: C('#ffcf9a'), glow: C('#ffcb80'), k: .42 }, { haze: C('#e3ecfb'), glow: C('#fff4ea'), k: .62 },
+];
+const tA = new THREE.Color(), tB = new THREE.Color(), KEY = ['zen', 'sky', 'haze', 'glow', 'sun'];
+export const LIGHT = { zen: new THREE.Color(), sky: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), sun: new THREE.Color(), el: 0, az: 0, night: 0, dir: new THREE.Vector3() };
+export function mixLight(season, time) {
+  const d = ((time % 4) + 4) % 4, i = Math.floor(d), f = d - i, a = DAY[i], b = DAY[(i + 1) % 4], s = Math.min(3, Math.max(0, season)), j = Math.min(2, Math.floor(s)), g = s - j, p = TINT[j], q = TINT[j + 1], L = LIGHT;
+  for (const k of KEY) L[k].lerpColors(a[k], b[k], f); for (const k of ['el', 'az', 'night']) L[k] = a[k] + (b[k] - a[k]) * f;
+  const k = p.k + (q.k - p.k) * g; tint(L.haze, tA.lerpColors(p.haze, q.haze, g), k); tint(L.sky, tA, k * .6); tint(L.glow, tB.lerpColors(p.glow, q.glow, g), k * .8);
+  L.dir.set(Math.sin(L.az) * Math.cos(L.el), Math.sin(L.el), -Math.cos(L.az) * Math.cos(L.el)); return L;
+}
+const tint = (c, t, k) => { c.r *= 1 + (t.r - 1) * k; c.g *= 1 + (t.g - 1) * k; c.b *= 1 + (t.b - 1) * k; };
+
+// ---------------------------------------------------------------- haze that glows towards the sun, on every material with fog
+// aliveFog: [0] sun direction in view space, strength  [1] glow colour, low mist  [2] world up in view space, camera height  [3] mist colour
+export const fogData = new Float32Array(16);
+export function patchFog() {
+  const K = THREE.ShaderChunk; if (K.fog_fragment.includes('aliveFog')) return;
+  for (const n in THREE.ShaderLib) { const u = THREE.ShaderLib[n].uniforms; if (u?.fogColor) u.aliveFog = { value: fogData }; }
+  K.fog_pars_vertex += '\n#ifdef USE_FOG\n varying vec3 vAliveView;\n#endif\n'; K.fog_vertex += '\n#ifdef USE_FOG\n vAliveView = mvPosition.xyz;\n#endif\n';
+  K.fog_pars_fragment += '\n#ifdef USE_FOG\n varying vec3 vAliveView; uniform vec4 aliveFog[4];\n#endif\n';
+  const was = K.fog_fragment; K.fog_fragment = was.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', `
+    float aD = length( vAliveView ); vec3 aV = vAliveView / max( aD, 1e-3 ); float aS = max( dot( aV, aliveFog[0].xyz ), 0. ), aH = aliveFog[2].w + dot( vAliveView, aliveFog[2].xyz );
+    vec3 aC = fogColor + aliveFog[1].rgb * aliveFog[0].w * ( .30 * aS * aS + .55 * pow( aS, 9. ) );
+    float aM = aliveFog[1].w * exp( -max( aH, 0. ) * .55 ) * smoothstep( 26., 95., aD ); // low mist gathers in the distance, never at your feet
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( aC, aliveFog[3].rgb, aM * .5 ), max( fogFactor, aM ) );`);
+  if (K.fog_fragment === was) console.warn('[alive] three changed fog_fragment: plain fog only');
+}
+
+// ---------------------------------------------------------------- drawing helpers
+export const WIND = /* glsl */`
+uniform float uT,uGust;
+vec3 windAt(vec3 p){ float g=.5+.5*sin(p.x*.13+p.z*.07-uT*1.1+1.4*sin(p.z*.05+uT*.21)); g=g*g; return vec3(-.55-1.5*g-uGust*2.2, .25*sin(uT*.9+p.x*.6+p.z*.3)*g, .35+.6*sin(uT*.37+p.z*.09)); }`;
+export const HAZE = /* glsl */`
+uniform vec3 uSun,uSunCol,uGlow,uHaze,uSky;
+vec3 lit(vec3 c,float d,vec3 v,out float f){ f=1.-exp(-d*d*9e-5); float s=max(dot(v,uSun),0.); return mix(c,uHaze+uGlow*(.3*s*s+.5*pow(s,9.)),f); }`;
+export const quad = (w = 1, h = 1) => new THREE.PlaneGeometry(w, h);
+export function instanced(geo, n, attrs = {}) {
+  const g = new THREE.InstancedBufferGeometry(); g.index = geo.index; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.instanceCount = n;
+  for (const k in attrs) { const [size, f] = attrs[k], a = new Float32Array(n * size), o = []; for (let i = 0; i < n; i++) { f(i, o); for (let j = 0; j < size; j++) a[i * size + j] = o[j]; } g.setAttribute(k, new THREE.InstancedBufferAttribute(a, size)); }
+  return g;
+}
+// in our shaders '#include <project_vertex>' means: take mvPosition as it is, then bend and project it like the rest of the world
+const tail = () => { const c = THREE.ShaderChunk.project_vertex, k = 'mvPosition = modelViewMatrix * mvPosition;'; return c.slice(c.indexOf(k) + k.length); };
+export function fx(uniforms, vertexShader, fragmentShader, extra = {}) {
+  return new THREE.ShaderMaterial({ uniforms: { ...U, ...uniforms }, vertexShader: vertexShader.replace('#include <project_vertex>', tail()), fragmentShader: fragmentShader.replace(/\}\s*$/, '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'), transparent: true, depthWrite: false, side: THREE.DoubleSide, ...extra });
+}
+export const mesh = (group, geo, mat, order, name) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = order; m.name = 'alive_' + name; group.add(m); return m; };
+export function canvasTexture(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+export function noiseMap(N = 256) { // four tiling cloud patterns, made once at load
+  const R = rng(41), out = new Uint8Array(N * N * 4), sets = [[[4, .5], [8, .27], [16, .15], [32, .08]], [[5, .5], [10, .3], [20, .2]], [[3, .55], [7, .3], [17, .15]], [[12, .4], [24, .3], [48, .3]]];
+  sets.forEach((oct, ch) => {
+    const v = new Float32Array(N * N);
+    for (const [c, w] of oct) { const g = Float32Array.from({ length: c * c }, R); for (let y = 0; y < N; y++) { const fy = y / N * c, y0 = Math.floor(fy), ty = (fy - y0) ** 2 * (3 - 2 * (fy - y0)); for (let x = 0; x < N; x++) { const fx_ = x / N * c, x0 = Math.floor(fx_), tx = (fx_ - x0) ** 2 * (3 - 2 * (fx_ - x0)), a = g[y0 * c + x0], b = g[y0 * c + (x0 + 1) % c], d = g[(y0 + 1) % c * c + x0], e = g[(y0 + 1) % c * c + (x0 + 1) % c]; v[y * N + x] += w * (a + (b - a) * tx + (d - a) * ty + (a - b - d + e) * tx * ty); } } }
+    let lo = 9, hi = -9; for (const q of v) { if (q < lo) lo = q; if (q > hi) hi = q; } for (let i = 0; i < v.length; i++) out[i * 4 + ch] = (v[i] - lo) / (hi - lo) * 255;
+  });
+  const t = new THREE.DataTexture(out, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}

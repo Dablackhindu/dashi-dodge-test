@@ -1,0 +1,224 @@
+// The Samurai Chef. The simulation owns where he is; this file owns how he looks getting there.
+// Reads state: s,x,y,speed,action,clip,clipT,airT,mode,near,deaths|counter. Sets object.position itself (0 = path top, forward = -Z).
+// Reads state.vault {s,top,depth} (what is under this jump): the vaults and side flips put the hand down on it. Without it he takes a stride jump.
+// Optional: nearGrade 0..2 (size of the wobble), airH/airLen (another arc than 2.5 m in 0.7 s), lean (degrees, replaces the lane lean).
+// state.clip may be a sim name (jump, vault, jumpOver, jumpOver1, leap, slide, hit, wobble, run, walk) or an exact move name (see MOVES).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildBeard } from './chef_beard.js';
+import { buildGear } from './chef_gear.js';
+import { reach, hull, lowest, worldQ, setWorldQ, Marks } from './chef_ik.js';
+import { emit } from './bus.js';
+const V = 'assets/chef/', url = f => new URL('../' + V + f, import.meta.url).href, D2R = Math.PI / 180;
+const clamp = THREE.MathUtils.clamp, damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), smooth = THREE.MathUtils.smoothstep;
+// which moves each sim name may use, in turn
+const POOL = { jump: ['JumpOver2', 'Vault'], vault: ['JumpOver1', 'VaultParkour'], jumpOver1: ['VaultParkour', 'JumpOver1'], jumpOver: ['VaultRoll', 'JumpOver'], leap: ['Jump'], flip: ['Jump'] };
+// rate: speed of the recovery on the ground (1 = as filmed). in/out: blends. dip: how far the knees give on landing. feet: clip second from which the legs run again (default: landing)
+// edge: how far behind the front edge of the thing the palm goes down. slip: he hangs back this much around the plant, so the hand stays down longer
+const MOVES = {
+  JumpOver2: { rate: 1, in: .06, out: .2, spin: 0, dip: .10 }, Vault: { rate: 1, in: .06, out: .2, spin: 0, dip: .10 },
+  JumpOver1: { rate: 1, in: .06, out: .2, spin: .5, dip: .07, edge: .42, slip: .16, sit: .07 }, VaultParkour: { rate: 1, in: .06, out: .26, spin: .5, dip: .04, edge: .12, slip: .16, sit: .07 },
+  JumpOver: { rate: 1.15, in: .06, out: .28, spin: 1, dip: .06, edge: .14, slip: .16, sit: -.01, clear: .05, lift: true }, VaultRoll: { rate: 1.15, in: .06, out: .28, spin: 1, dip: .02, edge: .14, slip: .16, sit: -.02, clear: .02 },
+  Jump: { rate: 1.5, in: .06, out: .2, spin: 1, dip: 0, slip: .16, roll: true, feet: 1.40, ride: .85 },
+};
+export const MOVE_NAMES = Object.keys(MOVES);
+const AIR = { leap: { t: 1.25, h: 3.4 }, jump: { t: .7, h: 2.5 } };
+const WOB = [{ t: .5, bank: 13, w: .55 }, { t: .85, bank: 22, w: .8 }, { t: 1.3, bank: 34, w: 1 }];
+const STAGES = ['young', 'adult', 'old'];
+
+export async function loadChef() {
+  const tl = new THREE.TextureLoader(), tex = (f, srgb) => tl.loadAsync(url(f)).then(t => { t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
+  const [g, nm, seams, ...maps] = await Promise.all([new GLTFLoader().loadAsync(url('chef.glb')), tex('chef_normal.webp'), tex('chef_seams.webp'), ...STAGES.flatMap(s => [tex(`chef_${s}.webp`, true), tex(`chef_${s}_orm.webp`)])]);
+  const meta = JSON.parse(g.scene.userData.chef), object = new THREE.Group(), body = g.scene, B = {}; object.name = 'chef'; object.add(body); body.rotation.order = 'YXZ';
+  let skin; body.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isSkinnedMesh) skin = o; });
+  // --- one material for all ages; the maps swap, nothing recompiles
+  const mat = new THREE.MeshStandardMaterial({ normalMap: nm, metalness: 1, roughness: 1, aoMapIntensity: 1, side: THREE.FrontSide }); mat.name = 'chef';
+  const uni = { uSeams: { value: seams }, uCount: { value: 0 }, uGrow: { value: 1 }, uGlow: { value: 0 }, uRim: { value: .3 }, uRimCol: { value: new THREE.Color(1, .86, .74) }, uFlash: { value: 0 } };
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, uni);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform sampler2D uSeams; uniform float uCount,uGrow,uGlow,uRim,uFlash; uniform vec3 uRimCol; float gSeam=0.,gNew=0.;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 k=texture2D(uSeams,vMapUv).rgb; float id=floor(k.g*10.2+.5); float on=step(id,uCount)*step(.5,id); gNew=on*step(uCount-.5,id); on*=mix(1.,smoothstep(k.b-.08,k.b,uGrow*1.1),gNew);
+        gSeam=smoothstep(.25,.7,k.r)*on; diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.45*smoothstep(.02,.25,k.r)*on),vec3(1.,.62,.17),gSeam); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor=mix(roughnessFactor,.24,gSeam);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      metalnessFactor=mix(metalnessFactor,.85,gSeam);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance+=vec3(1.,.55,.14)*gSeam*(.22+uGlow*3.5*gNew);
+      { float f=pow(1.-saturate(dot(normalize(normal),normalize(vViewPosition))),3.); totalEmissiveRadiance+=uRimCol*f*uRim*(.35+.65*saturate(normal.y+.35))+vec3(1.,.9,.75)*uFlash*(.25+f); }`);
+  };
+  skin.material = mat; skin.castShadow = true; skin.receiveShadow = true; skin.frustumCulled = false; skin.normalizeSkinWeights();
+  const beard = buildBeard(skin, B.Head), gear = await buildGear(skin, B, tex, url); let stage = 'adult';
+  function setStage(s) {
+    const i = Math.max(0, STAGES.indexOf(s)); stage = STAGES[i]; mat.map = maps[i * 2]; const o = maps[i * 2 + 1]; mat.aoMap = mat.roughnessMap = mat.metalnessMap = o; beard.group.visible = stage === 'old'; gear.setStage(stage);
+  }
+  setStage('adult');
+  // --- clips. Everything is placed by hand (time and weight), so the jump can never drift from the game's 0.7 s
+  const mixer = new THREE.AnimationMixer(body), A = {}, W = {}, T = {}, names = [];
+  const upper = /^(Spine02|Spine01|Spine|LeftShoulder|LeftArm|LeftForeArm|RightShoulder|RightArm|RightForeArm|neck|Head)\./;
+  const find = n => g.animations.find(a => a.name === n), run0 = find('Run');
+  for (const c of g.animations) { if (/^Wobble/.test(c.name)) continue; add(c.name, c); }
+  { const c = find('Stumble').clone(); c.name = 'Reel'; c.tracks = c.tracks.filter(t => upper.test(t.name)); const r = run0.clone(); r.tracks = r.tracks.filter(t => upper.test(t.name)); THREE.AnimationUtils.makeClipAdditive(c, 0, r, 30); add('Reel', c, true); }
+  function add(n, c, additive) { const a = mixer.clipAction(c); a.setLoop(additive || !meta[n]?.pace ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = true; a.timeScale = 0; a.setEffectiveWeight(0); a.play(); A[n] = a; W[n] = 0; T[n] = 0; names.push(n); }
+  const dur = n => A[n].getClip().duration, set = (n, t, w) => { T[n] = t; W[n] = w; };
+  // --- layers: gait underneath, one or two one-shot moves fading over it
+  const lay = [0, 1, 2].map(() => ({ n: '', t: 0, w: 0, to: 0, k: 10 })); let top = null;
+  function play(n, at, fade) {
+    if (landed && move && J.layer && J.layer.w > .5) fade = Math.max(fade, .11);          // breaking out of a recovery
+    if (top && top.n === n && top.to === 1 && at === undefined) return top; for (const l of lay) { l.to = 0; l.k = 1 / fade; }
+    let l = lay.find(l => l.n === n) || lay.reduce((a, b) => b.w < a.w ? b : a); if (l.n !== n) { l.n = n; l.w = 0; } l.t = at || 0; l.to = 1; l.k = 1 / fade; return top = l;
+  }
+  const drop = fade => { if (top) { for (const l of lay) { l.to = 0; l.k = 1 / fade; } top = null; } };
+  const step = { x: 0, y: 0, s: 0, foot: 'left' };
+  let phase = 0, prev = '', prevClip = '', prevAir = 0, prevClipT = 0, move = null, mv = null, landed = false, landT = 0, u = 0, H = 2.5, airLen = .7, px = null, vx = 0, lean = 0, leanV = 0, yaw = 0, wob = -1, wobT = 9, queued = -1, side = 1, near = 0, deaths = -1, grow = 1, glow = 0, slideT = 0, walkOld = 0, stoop = 0, brake = 0, spine = 0, flash = 0, turn = {}, hitting = false, idleBreath = 0, kick = 0;
+  const palm = new THREE.Vector3(), tv2 = new THREE.Vector3(), bq = new THREE.Quaternion(), legLen = (B.LeftLeg.position.length() + B.LeftFoot.position.length()) * .01; let broke = false, tuckB = 0, shift = 0, sink = 0, vyWas = 0, jolt = 0, foot = 0, hist = 0, count = 0, lastS = 0; const TIP = [[B.LeftToeBase, .032], [B.RightToeBase, .032], [B.LeftFoot, .075], [B.RightFoot, .075], [B.LeftHand, .03], [B.RightHand, .03]];
+  const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), ax = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }, hq = new THREE.Quaternion(), va = new THREE.Vector3();
+  const chain = { Spine02: ['Hips'], Spine: ['Hips', 'Spine02', 'Spine01'], neck: ['Hips', 'Spine02', 'Spine01', 'Spine'], Head: ['Hips', 'Spine02', 'Spine01', 'Spine', 'neck'] };
+  // turn a bone about the chef's own axes (x = nod forward, z = bank, y = twist) whatever the bone's rest direction is
+  function nudge(b, axis, a) { if (Math.abs(a) < 1e-4) return; pq.identity(); for (const p of chain[b]) pq.multiply(B[p].quaternion); va.copy(ax[axis]).applyQuaternion(hq.copy(pq).invert()); q.setFromAxisAngle(va, a); B[b].quaternion.premultiply(q); }
+  const pick = c => { if (MOVES[c]) return c; const p = POOL[c] || POOL.jump; turn[c] = ((turn[c] ?? -1) + 1) % p.length; return p[turn[c]]; };
+  // ---- jumps: one timing curve per jump. In the air it always takes the game's 0.7 s; while a palm is down the clip runs at the speed the thing goes by; on the ground it plays out
+  const marks = new Marks(), N = 48, ride = new Float32Array(N + 1), need = new Float32Array(N + 1), SIDE = ['Left', 'Right'];
+  const arm = SIDE.map(n => ({ n, a: B[n + 'Arm'], b: B[n + 'ForeArm'], c: B[n + 'Hand'], pts: hull(skin, n + 'Hand'), on: false, t0: 0, t1: 0, off: 0, x: 0, w: 0, gap: 0, miss: 0 }));
+  const leg = SIDE.map(n => ({ n, a: B[n + 'UpLeg'], b: B[n + 'Leg'], c: B[n + 'Foot'], toe: B[n + 'ToeBase'], pts: hull(skin, n + 'Foot'), tips: hull(skin, n + 'ToeBase'), off: new THREE.Vector3(), q0: new THREE.Quaternion(), goal: new THREE.Vector3(), q: new THREE.Quaternion(), stance: false }));
+  const J = { real: true, ob: false, s0: 0, v: 9, at: 0, front: 0, back: 0, top: 0, t0: 9, t1: 9, t: 0, x0: 0, feet: -1, layer: null, drop: 0, hold: 0, end: 0 };
+  const relAt = T => { const r = meta[move].rel, f = clamp(T * 30, 0, r.length - 1), i = Math.min(r.length - 2, Math.floor(f)); return r[i] + (r[i + 1] - r[i]) * (f - i); };
+  // how far the picture sits ahead of the game's own position (never more than slip)
+  function ahead(t, s) { const k = mv.slip || 0; if (!k || J.t0 > 8) return 0; if (t < J.t0) return k * smooth(t, J.t0 - .2, J.t0); if (t > J.t1) return -k * (1 - smooth(t, J.t1, J.t1 + .28)); return clamp(relAt(marks.at(t)) - (s - J.at), -k * 1.6, k * 1.6); }
+  function takeoff(st) {
+    const a = st.action === 'leap' || st.clip === 'leap' ? AIR.leap : AIR.jump, v = Math.max(3, st.speed || 0), at0 = st.airT || 0, ob = a === AIR.jump && st.vault && st.vault.top > 0 ? st.vault : null; let tp = 0;
+    H = st.airH || a.h; airLen = st.airLen || a.t; u = 0; J.s0 = (st.s || 0) - v * at0; J.v = v; J.x0 = st.x || 0; J.t0 = J.t1 = 9; J.feet = -1; J.ob = !!ob; if (ob) { J.front = ob.s - ob.depth / 2; J.back = ob.s + ob.depth / 2; J.top = ob.top; }
+    const was = top?.n; move = pick(st.clip); if (MOVES[move].edge) { if (ob) { J.at = Math.min(ob.s, J.front + MOVES[move].edge); tp = (J.at - J.s0) / v; } if (!ob || tp < .13 || tp > .57) move = pick('jump'); } if (move === was && MOVES[move].spin === 1) move = pick('jump');
+    mv = MOVES[move]; const m = meta[move], k = mv.slip || 0; for (const h of arm) h.on = false; J.real = !(mv.edge || mv.ride && a === AIR.jump);
+    marks.clear(); marks.add(0, Math.max(0, m.takeoff - .1)); marks.add(.07, m.takeoff);
+    if (mv.edge) for (let i = 0; i < 4; i++) { const T = m.hold[0] + (m.hold[1] - m.hold[0]) * i / 3; marks.add(Math.max(.11, tp + (relAt(T) + k * (i / 1.5 - 1)) / v), T); }
+    marks.add(airLen, m.land); let e = airLen, T = m.land;
+    if (mv.roll) for (let i = 1; i < 4; i++) { T = m.hold[0] + (m.hold[1] - m.hold[0]) * i / 3; e = airLen + (relAt(T) - relAt(m.land) + k * i / 1.5) / v; marks.add(e, T); }
+    marks.add(e + (m.end - T) / mv.rate, m.end); marks.done(); J.end = e + (m.end - T) / mv.rate;
+    if (m.hold && k) { J.t0 = mv.roll ? airLen : marks.when(m.hold[0]); J.t1 = marks.when(m.hold[1]); if (mv.roll) { J.at = J.s0 + v * airLen - relAt(m.land) + k; J.top = ob ? J.top : 0; } for (const h of arm) { const w = m.hands[h.n]; if (!w) continue; h.on = true; h.t0 = mv.roll ? airLen : marks.when(w[0]); h.t1 = marks.when(w[1]); h.off = w[2]; h.w = 0; } }
+    if (!J.real) arc(m); play(move, marks.at(at0), mv.in); landed = false; J.layer = top; object.userData.move = move;
+  }
+  // how much higher than filmed he has to ride: hand at the top of the thing, trunk clear of it, a clean arc from ground to ground
+  function arc(m) {
+    const E = mv.edge ? J.top - m.low - (mv.sit || .03) : 0, i0 = mv.edge ? Math.max(2, Math.floor(J.t0 / airLen * N) - 1) : N, i1 = mv.edge ? Math.min(N - 2, Math.ceil(J.t1 / airLen * N) + 1) : N;
+    for (let i = 0; i <= N; i++) { const t = airLen * i / N, f = clamp(Math.round(marks.at(t) * 30), 0, m.env.length - 1), z = J.s0 + J.v * t + ahead(t, J.s0 + J.v * t); let n = -9; if (J.ob) for (let j = 0; j < 20; j++) { const c = z + (j - 9.5) * .1; if (c > J.front - .03 && c < J.back + .03) n = Math.max(n, J.top + .02 - m.env[f][j] / 100); } if (mv.ride) n = Math.max(n, mv.ride * 4 * (i / N) * (1 - i / N)); need[i] = n; }
+    need[0] = need[N] = 0; for (let i = i0; i <= i1 && mv.edge; i++) need[i] = E; span(0, i0); if (i0 < N) { for (let i = i0; i <= i1; i++) ride[i] = E; span(i1, N); }
+    for (let k = 0; k < 6; k++) { let a = ride[0]; for (let j = 1; j < N; j++) { const c = ride[j]; ride[j] = (a + 2 * c + ride[j + 1]) / 4; a = c; } }
+  }
+  function span(i, end) { ride[i] = need[i]; while (i < end) { let b = end, sl = -1e9; for (let j = i + 1; j <= end; j++) { const q = (need[j] - need[i]) / (j - i); if (q >= sl) { sl = q; b = j; } } for (let j = i + 1; j <= b; j++) ride[j] = need[i] + sl * (j - i); i = b; } }
+  const rideAt = t => { const f = clamp(t / airLen, 0, 1) * N, i = Math.min(N - 1, Math.floor(f)); return ride[i] + (ride[i + 1] - ride[i]) * (f - i); };
+  // where the running feet are at any phase: read once from the gait clips, so a landing can hand the legs straight to the run
+  const GN = ['Walk', 'Run', 'Sprint', 'Dash'], feet = {}, gw4 = [0, 0, 0, 0], tv = new THREE.Vector3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), hint = new THREE.Vector3(), im = new THREE.Matrix4();
+  function readFeet() {
+    const r = body.rotation.y; body.rotation.y = 0; for (const n of GN) { feet[n] = SIDE.map(() => []); for (let i = 0; i < 48; i++) { for (const o of names) A[o].setEffectiveWeight(o === n ? 1 : 0); A[n].time = i / 48 * dur(n); mixer.update(0); object.updateMatrixWorld(true); im.copy(body.matrixWorld).invert(); leg.forEach((l, j) => feet[n][j].push([new THREE.Vector3().setFromMatrixPosition(l.c.matrixWorld).applyMatrix4(im), worldQ(l.c, new THREE.Quaternion())])); } }
+    body.rotation.y = r;
+  }
+  function gaitFoot(j, ph, p, q) { p.set(0, 0, 0); let sum = 0; for (let i = 0; i < 4; i++) { const w = gw4[i]; if (w < .001) continue; const n = GN[i], f = (((ph + meta[n].left - meta.Dash.left) % 1 + 1) % 1) * 48, a = Math.floor(f) % 48, b = (a + 1) % 48, k = f - Math.floor(f), F = feet[n][j]; tv2.copy(F[a][0]).lerp(F[b][0], k); p.addScaledVector(tv2, w); tq2.copy(F[a][1]).slerp(F[b][1], k); sum += w; if (sum === w) q.copy(tq2); else q.slerp(tq2, w / sum); } return p; }
+  function wobble(k) { wob = clamp(k, 0, 2); wobT = 0; side = -side; }
+
+  function update(dt, st) {
+    dt = Math.min(dt, .05); const act = st.action || 'run', speed = st.speed ?? 0, y = Math.max(0, st.y || 0), x = st.x || 0, airT = st.airT || 0, air = act === 'jump' || act === 'leap' || act === 'fall' || (act === 'hit' && y > .02);
+    // ---- what is happening
+    const again = air && airT < prevAir - 1e-4;
+    if (air && (again || !(prev === 'jump' || prev === 'leap' || prev === 'fall' || prev === 'air'))) takeoff(st);
+    if (air && move) {
+      u = Math.max(u, clamp(airT / airLen, 0, 1)); if (act === 'fall') u = Math.max(u, 1 - y / H); J.t = u * airLen; if (top && top.n === move) top.t = marks.at(J.t);
+    } else if (move) {
+      if (!landed) { landed = true; landT = 0; J.t = airLen; if (mv.roll && J.t0 < 9) J.at = (st.s || 0) - relAt(marks.at(airLen)) + mv.slip; if (!mv.roll) kick = .5; if (queued >= 0) { wobble(queued); queued = -1; } }
+      landT += dt; J.t = airLen + landT; if (J.layer && J.layer.n === move) J.layer.t = marks.at(J.t); if (top && top === J.layer && J.t > J.end - mv.out) drop(mv.out);
+      const veer = Math.abs(x - (px ?? x)) > 2.5 * dt && Math.abs(x - J.x0) > .02; if (veer && top === J.layer) drop(.13);       // a lane change ends the recovery at once
+      broke = J.layer && J.layer.w > .5; if (act === 'slide' || act === 'hit' || !J.layer || J.layer.n !== move || (!top && J.layer.w <= .001)) { move = null; J.layer = null; }
+    }
+    if (!move) { J.feet = -1; if (act !== 'slide') broke = false; }
+    if (act === 'slide') {
+      const s = meta.Slide; if (prev !== 'slide' || (st.clipT ?? 1) < prevClipT - .2 && prevClip === 'slide') { slideT = 0; play('Slide', prev === 'fall' ? .36 : .2, broke ? .11 : .06); } slideT += dt;
+      if (top && top.n === 'Slide') { const a = slideT / .1, lo = s.low[0], hi = s.low[1]; top.t = slideT < .1 ? .2 + (lo - .2) * a : lo + Math.min(1, (slideT - .1) / .7) * (hi - lo); }
+    } else if (top && top.n === 'Slide') { slideT += dt; top.t += dt * 2.3; if (top.t > meta.Slide.low[1] + .3) { phase = meta.Slide.phase; drop(.16); } }
+    if (act === 'hit' && !hitting) { hitting = true; play('Stumble', .12, .05); wobble(2); }
+    if (top && top.n === 'Stumble') { top.t += dt * 1.25; if (act !== 'hit' && top.t > .62) { drop(.28); } }
+    if (act !== 'hit') hitting = false;
+    if (act === 'wobble' && prev !== 'wobble') wobble(1);
+    const nn = st.near ?? 0; if (nn > near && act !== 'hit') { const k = st.nearGrade ?? ((st.streak || 0) >= 4 ? 2 : (st.streak || 0) >= 2 ? 1 : 0); if (air || act === 'slide') queued = k; else wobble(k); } near = nn;
+    if (queued >= 0 && !air && act !== 'slide') { wobble(queued); queued = -1; }
+    // ---- gait: walk, run, sprint, dash share one phase; the pace of the blend sets the cadence, so planted feet hold still
+    const w1 = smooth(speed, 1.3, 3.4), w2 = smooth(speed, 4, 7.5), w3 = smooth(speed, 7, 16), oldK = stage === 'old' && speed < 1.4 ? 1 : 0; walkOld = damp(walkOld, oldK, 4, dt);
+    const gw = (1 - w1), gr = w1 * (1 - w2), gs = w1 * w2 * (1 - w3), gd = w1 * w2 * w3, M = meta;
+    const pace = gw * M.Walk.pace + gr * M.Run.pace + gs * M.Sprint.pace + gd * M.Dash.pace, cyc = gw * M.Walk.dur + (1 - gw) * M.Run.dur;
+    const rate = speed / Math.max(.1, pace) / cyc; phase = (phase + Math.min(rate, 2.9) * dt) % 1; object.userData.slip = Math.max(0, rate - 2.9) * pace * cyc;
+    { const f = Math.floor((phase - M.Dash.left + 1.03) * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
+    for (const n of names) W[n] = 0;
+    let over = 0; for (const l of lay) { if (!l.n) continue; l.w = clamp(l.w + Math.sign(l.to - l.w) * l.k * dt, 0, 1); if (l.w <= 0 && !l.to) { l.n = ''; continue; } }
+    for (const l of lay) if (l.n) over += smooth(l.w, 0, 1); const fit = over > 1 ? 1 / over : 1, under = Math.max(0, 1 - over);
+    const still = 1 - smooth(speed, .02, .25), ph = (n, d) => ((phase + M[n].left - M.Dash.left + d + 2) % 1) * M[n].dur;
+    set('Walk', ph('Walk', 0), under * gw); set('Run', ph('Run', 0), under * gr); set('Sprint', ph('Sprint', 0), under * gs); set('Dash', phase * M.Dash.dur, under * gd);
+    // coming to rest: brake pose fades through as he slows for the grace walk
+    const slowing = (st.mode === 'grace') && speed > 1.6 ? 1 : 0; brake = damp(brake, slowing, slowing ? 7 : 3, dt);
+    if (brake > .01) { const b = brake * .75 * under; for (const n of ['Walk', 'Run', 'Sprint', 'Dash']) W[n] *= 1 - brake * .75; T.SuddenStop = clamp((T.SuddenStop || 0) + dt * 1.1, .3, dur('SuddenStop')); W.SuddenStop = b; } else T.SuddenStop = .3;
+    if (walkOld > .01) { const k = W.Walk * walkOld * .6; W.Walk -= k; set('StaggerShaky', (T.StaggerShaky + dt * .9) % M.StaggerShaky.dur, k); }
+    for (const l of lay) if (l.n) { T[l.n] = clamp(l.t, 0, dur(l.n)); W[l.n] = Math.max(W[l.n], smooth(l.w, 0, 1) * fit); }
+    // near-miss wobble: upper body reels while the legs keep running
+    let bank = 0; if (wob >= 0) { wobT += dt; const c = WOB[wob], k = wobT / c.t; if (k >= 1) wob = -1; else { const e = Math.sin(Math.min(1, k * 4) * Math.PI / 2) * (1 - smooth(k, .45, 1)); T.Reel = .1 + wobT * 1.15; W.Reel = e * c.w; bank = side * c.bank * e * Math.cos(k * Math.PI * (1.6 + wob * .5)); } }
+    for (const n of names) { const a = A[n]; a.enabled = true; a.time = T[n]; a.setEffectiveWeight(W[n]); } mixer.update(0);
+    // ---- body language on top
+    if (px === null || Math.abs(x - px) > 2) px = x; const v = dt > 0 ? (x - px) / dt : 0; px = x; vx = damp(vx, v, 30, dt);
+    const spinning = top && move && mv?.spin ? mv.spin * top.w : 0, want = clamp((st.lean != null && st.lean !== 0 ? st.lean : clamp(vx / 20, -1, 1) * 8) + bank * (1 - spinning * .8), -35, 35);
+    const n = Math.max(1, Math.ceil(dt / .008)), h = dt / n; for (let i = 0; i < n; i++) { leanV += ((want - lean) * 420 - leanV * 26) * h; lean += leanV * h; } lean = clamp(lean, -35, 35);
+    yaw = damp(yaw, clamp(vx / 20, -1, 1) * 16 * (1 - spinning * .7), 16, dt);
+    body.rotation.set(0, Math.PI - yaw * D2R, lean * D2R);                       // +lean tips him towards +x
+    nudge('Spine', 'z', lean * D2R * .35); nudge('neck', 'z', -lean * D2R * .5);         // shoulders lead, head stays level
+    nudge('Head', 'y', -yaw * D2R * .6);
+    kick = damp(kick, 0, 9, dt); stoop = damp(stoop, stage === 'old' ? 1 : 0, 5, dt); const sk = stoop * (1 - spinning * .75) * (act === 'slide' ? .2 : 1) * (1 - J.hold * .8);
+    nudge('Spine02', 'x', (sk * 13 + kick * 7 * (1 - spinning)) * D2R); nudge('Spine', 'x', sk * 13 * D2R); nudge('neck', 'x', -sk * 6 * D2R); nudge('Head', 'x', -sk * 13 * D2R);
+    // ---- place him. Vaults, side flips and the dive ride just high enough; stride jumps and leaps follow the game's arc (the clip already lifts the hips, so that much is taken off)
+    const flying = move && air, rise = flying ? meta[move].rise : 0, fast = act === 'fall' ? Math.min(1, y / .6) : 1, lead = move && meta[move].hold ? ahead(J.t, st.s || 0) : 0;
+    shift = move ? lead : damp(shift, 0, 14, dt); const py = flying && !J.real ? rideAt(J.t) * fast : y * (1 - Math.min(.45, rise / H)); object.position.set(x, py, -(st.s || 0) - shift);
+    body.position.y = 0; object.updateMatrixWorld(true); hint.set(0, 0, -1);
+    if (move && mv.lift && landed && J.layer) {                                                    // straight back into the run: the legs catch him and the chest comes up, it never drops to the ground
+      tv.setFromMatrixPosition(B.Head.matrixWorld); tv2.setFromMatrixPosition(B.Hips.matrixWorld); tv.sub(tv2).normalize(); const up = Math.max(0, .76 - tv2.y) * smooth(landT, 0, .08) * J.layer.w, miss = -.15 + 1.2 * smooth(landT, -.02, .2) - Math.asin(clamp(tv.y, -1, 1));
+      if (miss > 0) { tv2.set(-tv.z, 0, tv.x).normalize(); bq.setFromAxisAngle(tv2, miss * J.layer.w); worldQ(B.Hips, tq); setWorldQ(B.Hips, tq.premultiply(bq)); }
+      if (up > 0) { body.position.y += up; body.updateMatrixWorld(true); }
+    }
+    // ---- legs: after touchdown the feet take up the run's own steps while the body is still unwinding
+    gw4[0] = gw; gw4[1] = gr; gw4[2] = gs; gw4[3] = gd; let bend = 0;
+    if (move && landed && J.feet < 0 && J.layer && J.layer.t >= (mv.feet || 0)) {
+      J.feet = 0; im.copy(body.matrixWorld).invert(); for (let j = 0; j < 2; j++) { leg[j].off.setFromMatrixPosition(leg[j].c.matrixWorld).applyMatrix4(im); worldQ(leg[j].c, leg[j].q0); }
+      const k = mv.roll ? (leg[0].off.z > leg[1].off.z ? 0 : 1) : meta[move].foot === 'Left' ? 0 : 1, z = clamp(leg[k].off.z, -.1, .4), c = M.Dash.left + k * .5; let best = 9; for (let i = -14; i <= 14; i++) { gaitFoot(k, c + i / 60, tv, tq); const e = Math.abs(tv.z - z) + Math.max(0, tv.y - .16) * 4; if (e < best) { best = e; phase = (c + i / 60 + 1) % 1; } }
+      for (let j = 0; j < 2; j++) { gaitFoot(j, phase, tv, tq); leg[j].off.sub(tv); leg[j].stance = j === k; }
+    }
+    const steps = J.feet >= 0;
+    if (steps) {
+      const t = J.feet; J.feet += dt; bend = mv.dip * (t / .07) * Math.exp(1 - t / .07); worldQ(body, bq);
+      for (let j = 0; j < 2; j++) { const l = leg[j]; gaitFoot(j, phase, tv, l.q); const sw = mv.lift ? .17 : .26, kx = l.stance ? 1 - smooth(t, .08, .26) : 1 - smooth(t, 0, sw), ky = l.stance ? 1 - smooth(t, 0, .05) : kx; tv.x += l.off.x * kx; tv.z += l.off.z * kx; tv.y = Math.max(tv.y + l.off.y * ky + (l.stance || t > sw ? 0 : .13 * Math.sin(Math.PI * t / sw)), .06); l.goal.copy(tv).applyMatrix4(body.matrixWorld); l.goal.y -= body.position.y; l.q.premultiply(bq); const tw = l.stance ? .07 : .2; if (t < tw) l.q.slerp(l.q0, 1 - smooth(t, 0, tw)); }
+      let far = 0; for (const l of leg) if (l.goal.y - py < .2) { tv.setFromMatrixPosition(l.a.matrixWorld); const h = Math.hypot(tv.x - l.goal.x, tv.z - l.goal.z), r = .985 * legLen; far = Math.max(far, tv.y - l.goal.y - Math.sqrt(Math.max(.04, r * r - h * h))); }
+      J.drop = far > J.drop ? damp(J.drop, far, 45, dt) : damp(J.drop, far, 12, dt);
+    } else J.drop = damp(J.drop, 0, 12, dt);
+    body.position.y += -bend - J.drop; if (body.position.y) body.updateMatrixWorld(true);
+    if (steps) for (const l of leg) { reach(l.a, l.b, l.c, l.goal, hint, l.q); const lo = Math.min(lowest(l.c, l.pts), lowest(l.toe, l.tips)); if (lo < 0) { l.goal.y -= lo; reach(l.a, l.b, l.c, l.goal, hint, l.q); } }
+    else if (flying && !J.real) for (const l of leg) {                                    // tuck the feet over the top
+      tv.setFromMatrixPosition(l.c.matrixWorld); const f = -tv.z, out = J.ob ? Math.max(0, J.front - f, f - J.back) : 9, k = 1 - smooth(out, .08, .42), lo = Math.min(lowest(l.c, l.pts), lowest(l.toe, l.tips)), up = Math.max((J.top + .04 - lo) * k, -lo); if (up > 0) { l.goal.copy(tv); l.goal.y += up; reach(l.a, l.b, l.c, l.goal, hint); }
+    }
+    // ---- hands: palm on the surface and still while it bears weight; never through the ground
+    J.hold = 0; const calm = act === 'fall' || act === 'hit' || Math.abs(x - J.x0) > .3 ? 0 : 1;
+    if (move) for (const h of arm) {
+      tv.setFromMatrixPosition(h.c.matrixWorld); const lo = lowest(h.c, h.pts), want = h.on ? smooth(J.t, h.t0 - .07, h.t0) * (1 - smooth(J.t, h.t1, h.t1 + .08)) * calm : 0; h.w = want; h.gap = h.miss = 0; hint.set(h.n === 'Left' ? -.4 : .4, .3, .6);
+      if (want > 0) { const s = mv.roll ? 0 : J.top; if (J.t <= h.t0) h.x = tv.x; J.hold = Math.max(J.hold, want); palm.set(h.x, s + tv.y - lo + .004, -(J.at + h.off)); tv.lerp(palm, want); h.miss = reach(h.a, h.b, h.c, tv, hint); h.gap = lowest(h.c, h.pts) - s; }
+      else if (landed && lo < (mv.clear || .015)) { tv.y += (mv.clear || .015) - lo; reach(h.a, h.b, h.c, tv, hint); }
+    }
+    // ---- never let a blend push a foot or hand through the paving
+    let dip = 0; const vy = st.vy || 0; jolt = damp(jolt, clamp((vy - vyWas) * .02, 0, .2), 25, dt); vyWas = vy;            // the board lags the body: it lifts as he drops and knocks on landing
+    const rolling = move && mv.roll && landed; tuckB = damp(tuckB, move && mv.roll && J.layer && J.layer.t > .55 && J.layer.t < 1.30 ? 1 : 0, 14, dt);           // in the roll the board slides down to the small of his back and he goes over it
+    const under0 = gear.update(dt, Math.max(0, -vy) * .006 + jolt + Math.abs(Math.sin(phase * Math.PI * 2)) * .018 * w1 * under, -vx * .0022, rolling || y < .5 && !(flying && !J.real) ? 0 : null, sk, tuckB);
+    if (py < .12 && !steps && !rolling && !(flying && !J.real)) for (let i = 0; i < 6; i++) dip = Math.max(dip, TIP[i][1] - TIP[i][0].matrixWorld.elements[13]);
+    dip = Math.max(dip, under0); sink = dip > sink ? dip : damp(sink, dip, 18, dt); body.position.y += Math.min(.3, sink);
+    // ---- gold seams: one per death, the newest one draws itself in
+    { const c = st.deaths ?? st.counter ?? 0, s = st.s || 0; if (s < lastS - 50 && (st.age ?? 25) <= 25) hist = c; else if (c > count) hist += c - count; count = c; lastS = s; }   // winning a year back never unmends the armour
+    const d = Math.min(9, hist); if (d !== deaths) { if (d > deaths && deaths >= 0) { grow = 0; glow = 1; } deaths = d; uni.uCount.value = d; } grow = Math.min(1, grow + dt * 1.1); glow = damp(glow, 0, 1.4, dt); uni.uGrow.value = grow; uni.uGlow.value = glow;
+    if (beard.group.visible) beard.update(dt, speed, vx, st.vy || 0, B, object);
+    prev = air ? (act === 'hit' ? 'air' : act) : act; prevClip = st.clip; prevAir = air ? airT : 0; prevClipT = st.clipT ?? 0;
+  }
+  readFeet(); setStage('adult');
+  return { object, steps: true, update, setStage, clips: g.animations.map(a => a.name), meta, bones: B, material: mat, gear, uniforms: uni, wobble,
+    debug: { W, T, J, arm, leg, marks, rideAt, info: () => ({ move, landed, t: J.t, phase, lean, top: top?.n }) }, preload: r => { for (const t of [nm, seams, ...maps, ...gear.textures]) r.initTexture(t); } };
+}

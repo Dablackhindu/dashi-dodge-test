@@ -1,0 +1,79 @@
+// The camera behind the chef. The run framing is Kay's approved one from Unreal (DashiRunCharacter.cpp): do not retune it.
+// Boom 5 m, 15 degrees down, socket 1.2 m up, pivot at the middle of the capsule (0.88 m), 90 degrees wide. It stays
+// straight behind him across the lanes and holds its own height, so he moves inside the picture when he jumps or slides.
+import { PerspectiveCamera, MathUtils } from 'three';
+const sat = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = v => { v = sat(v); return v * v * (3 - 2 * v); }, RAD = Math.PI / 180;
+export const UNREAL = { boom: 5, pitch: -15, socket: 1.2, pivot: 0.88, fov: 90 };
+const c15 = Math.cos(UNREAL.pitch * RAD), s15 = -Math.sin(UNREAL.pitch * RAD);
+const RUN = { side: 0, up: UNREAL.pivot + UNREAL.boom * s15 + UNREAL.socket * c15, back: UNREAL.boom * c15 - UNREAL.socket * s15, pitch: UNREAL.pitch, yaw: 0, fov: UNREAL.fov };
+// Every framing by name. side, up and back are metres from the chef's place on the ground; yaw + looks left; fov is the WIDTH of the view in degrees.
+// To add one: write it here and call rig.shot('name', seconds). It never touches the controls.
+export const SHOTS = {
+  run: RUN,
+  tower: { ...RUN, up: 2.1, back: 6.2, pitch: 3, yaw: 9 }, // low and looking up, so the whole bell tower stands in the picture
+  drop: { ...RUN, up: RUN.up + 0.7, back: RUN.back + 0.8 },
+  shrine: { ...RUN, side: -1.5, yaw: -10 },
+  end: { ...RUN, up: 2.5, back: 3.9, pitch: -11 },
+};
+const PARTS = Object.keys(RUN), FAST = 3; // at top speed the view is 3 degrees wider, no more
+// ---- side-on, after Clockwork Garden's camera: a table of shots along the stretch, blended smoothly ----
+// at = how far through the stretch, yaw in degrees (90 = true side, less = from behind him), pitch, size (his share of the picture height), lift, place (how far across the picture he runs)
+const SIDE = [
+  [[0, 58, 11, 0.180, 2.3, 0.27], [0.24, 66, 10, 0.170, 2.2, 0.26], [0.46, 86, 7, 0.166, 2.2, 0.23], [0.70, 72, 10, 0.170, 2.3, 0.25], [1, 54, 12, 0.180, 2.3, 0.28]],
+  [[0, 76, 8, 0.170, 2.2, 0.24], [0.28, 88, 6, 0.164, 2.2, 0.22], [0.52, 64, 12, 0.172, 2.4, 0.26], [0.78, 80, 7, 0.176, 2.1, 0.24], [1, 60, 11, 0.176, 2.3, 0.27]],
+  [[0, 52, 13, 0.176, 2.4, 0.28], [0.30, 74, 7, 0.180, 2.1, 0.25], [0.56, 88, 5, 0.166, 2.2, 0.22], [0.80, 66, 9, 0.172, 2.2, 0.26], [1, 56, 12, 0.178, 2.3, 0.28]],
+];
+export const SIDE_FOV = 37, SEE = 1.4; // seconds of path he can always see ahead (the rule is 1.3)
+const TV = Math.tan(SIDE_FOV * RAD / 2), CHEF = 1.76;
+class Follow { // critically damped, the same at any frame rate
+  constructor() { this.v = 0; this.d = 0; }
+  to(to, time, dt) { const w = 2 / time, e = Math.exp(-w * dt), c = this.v - to, t = (this.d + w * c) * dt; this.d = (this.d - w * t) * e; this.v = to + (c + t) * e; return this.v; }
+  set(v) { this.v = v; this.d = 0; }
+}
+// how far ahead of him the path stays in the picture, for a turn of yaw (radians), distance d and his place across the picture
+const lead = (yaw, d, th, m) => m * th * d / (Math.sin(yaw) + m * th * Math.cos(yaw));
+export const pathAhead = (yaw, d, th, m) => { const a = yaw - Math.atan(th); return a < 0.12 ? 999 : lead(yaw, d, th, m) + d * Math.sin(yaw) / Math.tan(a) - d * Math.cos(yaw); };
+
+export function createCamera(aspect) {
+  const camera = new PerspectiveCamera(58.7, aspect, 0.15, 700); camera.rotation.order = 'YXZ';
+  const now = { ...RUN }, from = { ...RUN }, view = { k: 0, yaw: 0 }, sh = [0, 0, 0, 0, 0, 0], f = { yaw: new Follow(), pitch: new Follow(), dist: new Follow(), lift: new Follow(), place: new Follow(), y: new Follow() };
+  let name = 'run', t = 1, len = 1, shake = 0, clock = 0, fast = 0, dash = 0, was = 0, table = 0;
+  const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion:reduce)').matches, mix = (a, b, k) => a + (b - a) * k;
+  const upright = wide => MathUtils.clamp(2 * Math.atan(Math.tan(wide * RAD / 2) / Math.max(0.4, camera.aspect)) / RAD, 40, 95), lens = v => { if (Math.abs(camera.fov - v) > 0.004) { camera.fov = v; camera.updateProjectionMatrix(); } };
+  const aimSide = (dt, st, sim) => {
+    const i = Math.floor(st.s / 24), a = sim.sideOf(i); if (was === 0) table = Math.max(0, a) % SIDE.length;
+    const T = SIDE[table], u = a >= 0 ? sat((st.s / 24 - a) / sim.sideLen(a)) : 1; let n = 0; while (n < T.length - 2 && u > T[n + 1][0]) n++; const A = T[n], B = T[n + 1], q = ease((u - A[0]) / (B[0] - A[0])); for (let j = 1; j < 6; j++) sh[j] = mix(A[j], B[j], q);
+    const th = TV * camera.aspect, m = 1 - 2 * sh[5], need = SEE * Math.max(st.speed, sim.speed) + 0.6; let yaw = sh[1] * RAD, d = CHEF / (2 * TV * sh[3]) * (Math.sin(yaw) + m * th * Math.cos(yaw)) / Math.sin(yaw); // from him, not from the point it looks at
+    // the faster he runs, the more the camera stays behind him, then steps back: the way ahead is always in the picture
+    if (pathAhead(yaw, d, th, m) < need) { let lo = 50 * RAD, hi = yaw; if (pathAhead(lo, d, th, m) < need) { d *= need / pathAhead(lo, d, th, m); yaw = lo; } else { for (let j = 0; j < 9; j++) { const h = (lo + hi) / 2; if (pathAhead(h, d, th, m) < need) hi = h; else lo = h; } yaw = lo; } }
+    if (was === 0) { f.yaw.set(yaw); f.pitch.set(sh[2] * RAD); f.dist.set(d); f.lift.set(sh[4]); f.place.set(sh[5]); f.y.set(st.y * 0.2); }
+    if (st.air) { const e = Math.exp(-14 * dt); f.yaw.d *= e; f.pitch.d *= e; f.yaw.to(f.yaw.v, 1.3, dt); f.pitch.to(f.pitch.v, 1.3, dt); } // held still in the air: a jump slides the picture, never turns it
+    else { f.yaw.to(yaw, 1.3, dt); f.pitch.to(sh[2] * RAD, 1.3, dt); }
+    f.dist.to(d, 1.4, dt); f.lift.to(sh[4], 1.2, dt); f.place.to(sh[5], 1.4, dt); f.y.to(st.y * 0.2, 0.5, dt);
+  };
+  const place = st => {
+    // both views are the same thing: a point to look at, an angle and a distance. The swing blends those, so it goes round him in an arc.
+    let p = -now.pitch * RAD, y = now.yaw * RAD, d = UNREAL.boom, v = upright(now.fov + fast * FAST + dash * 3), tx = st.x + now.side - d * Math.sin(y) * Math.cos(p), ty = now.up - d * Math.sin(p), tz = now.back - d * Math.cos(y) * Math.cos(p); const k = view.k;
+    if (k > 0) { const th = TV * camera.aspect, m = 1 - 2 * f.place.v; p = mix(p, f.pitch.v, k); y = mix(y, f.yaw.v, k); d = Math.exp(mix(Math.log(d), Math.log(f.dist.v), k)); v = 2 * Math.atan(mix(Math.tan(v * RAD / 2), TV, k)) / RAD; tx = mix(tx, st.x, k); ty = mix(ty, f.lift.v + f.y.v, k); tz = mix(tz, -lead(f.yaw.v, f.dist.v, th, m), k); }
+    camera.position.set(tx + d * Math.sin(y) * Math.cos(p), ty + d * Math.sin(p), -st.s + tz + d * Math.cos(y) * Math.cos(p)); camera.rotation.set(-p, y, 0); view.yaw = y;
+    if (shake > 0) { const q = shake * shake * 0.07; camera.position.x += Math.sin(clock * 71) * q; camera.position.y += Math.sin(clock * 83 + 1) * q; }
+    lens(v); camera.updateMatrixWorld();
+  };
+  const rig = {
+    camera, now, view, f, get name() { return name; },
+    shot(to, secs = 0.8) { if (to === name || !SHOTS[to]) return; for (let i = 0; i < PARTS.length; i++) from[PARTS[i]] = now[PARTS[i]]; name = to; t = 0; len = Math.max(0.001, secs); },
+    bump(k) { if (!calm) shake = Math.max(shake, k); },
+    snap(st) { name = 'run'; t = len = 1; Object.assign(now, RUN); shake = fast = dash = was = view.k = 0; place(st); },
+    update(dt, st, sim) {
+      clock += dt; shake = Math.max(0, shake - dt * 2.6); const ev = sim.ev;
+      if (st.mode === 'shrine') rig.shot('shrine', 0.9); else if (st.mode === 'grace' || st.mode === 'summary') rig.shot('end', 2.4); else if (sim.b.leap) rig.shot('drop', 0.45); else if (ev.on && !ev.leapt && !(st.fall > 1.75)) rig.shot('tower', 0.9); else rig.shot('run', 0.8);
+      if (t < len) { t = Math.min(len, t + dt); const k = ease(t / len), to = SHOTS[name]; for (let i = 0; i < PARTS.length; i++) { const p = PARTS[i]; now[p] = from[p] + (to[p] - from[p]) * k; } }
+      fast += (sat((st.speed - 8) / 8) - fast) * (1 - Math.exp(-2.2 * dt)); dash += ((sim.has('dash') ? 1 : 0) - dash) * (1 - Math.exp(-5 * dt));
+      view.k = ease(sim.turn); if (sim.turn > 0) aimSide(dt, st, sim); was = sim.turn; place(st);
+    },
+    title(at, st) { // a slow drift low behind him, looking up the corridor
+      const a = calm ? 0 : Math.sin(at * 0.16) * 0.5; camera.position.set(-1.9 + a, 1.75 + Math.sin(at * 0.11) * 0.12, -st.s + 4.1); camera.lookAt(3.4, 1.9, -st.s - 6); view.k = view.yaw = 0; lens(upright(74)); camera.updateMatrixWorld();
+    },
+  };
+  return rig;
+}
