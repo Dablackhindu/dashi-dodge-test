@@ -14,15 +14,15 @@ function atlas() { // four shapes side by side: petal, leaf, maple leaf, snowfla
   });
 }
 const KIND = /* glsl */`
-uniform float uSeason; // each piece turns to the next season at its own moment, so the change sweeps through softly
-float kindOf(float r){ float s=clamp(uSeason,0.,3.), i=floor(s); return min(i+step(r*.96+.02,s-i),3.); }`;
+uniform float uSeason,uChill; // each piece turns to the next season at its own moment, so the change sweeps through softly
+float kindOf(float r){ float s=clamp(uSeason,0.,3.), i=floor(s); return fract(r*5.31+.13)<uChill?3.:min(i+step(r*.96+.02,s-i),3.); }`;
 const PASTG = /* glsl */`
 uniform float uSide; uniform vec4 uChef; uniform vec2 uPast[${PAST}];
 vec2 pastAt(float b){ float f=clamp(b,0.,${PAST - 1}.-.001); int i=int(f); return mix(uPast[i],uPast[min(i+1,${PAST - 1})],fract(f)); }`;
 const FRAG = /* glsl */`
-varying vec2 vU; varying float vA,vL,vK,vD; varying vec3 vV; uniform sampler2D uAtlas; uniform float uNight; ${HAZE}
+varying vec2 vU; varying float vA,vL,vK,vD; varying vec3 vV; uniform sampler2D uAtlas; uniform float uNight; uniform vec3 uStrange; ${HAZE}
 void main(){ vec4 t=texture2D(uAtlas,vec2((vU.x+vK)*.25,vU.y)); float snow=step(2.5,vK), a=mix(smoothstep(.35,.6,t.a),t.a,snow)*vA; if(a<.01)discard;
-  vec3 light=uSunCol*(.30+.95*vL)+uSky*.46; vec3 sc=(uSunCol*.45+uSky*.80)*mix(1.05,1.7,uNight); sc=mix(sc,vec3(dot(sc,vec3(.33))),.55); vec3 c=mix(t.rgb*light*1.12,sc,snow); c+=t.rgb*t.rgb*uGlow*pow(max(dot(vV,uSun),0.),5.)*.75*(1.-snow); // lit from behind
+  vec3 light=uSunCol*(.30+.95*vL)+uSky*.46; vec3 sc=(uSunCol*.45+uSky*.80)*mix(1.05,1.7,uNight); sc=mix(sc,vec3(dot(sc,vec3(.33))),.55); vec3 c=mix(t.rgb*light*1.12,sc,snow)*uStrange; c+=t.rgb*t.rgb*uGlow*pow(max(dot(vV,uSun),0.),5.)*.75*(1.-snow); // lit from behind
   float f; c=lit(c,vD,vV,f); gl_FragColor=vec4(c,a); }`;
 export function buildDrift({ group, q }) {
   const low = q === 'low', R = rng(12), tex = atlas(), A = { uAtlas: { value: tex } };

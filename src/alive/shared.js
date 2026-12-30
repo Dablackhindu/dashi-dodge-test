@@ -4,7 +4,8 @@ export const PAST = 9; // where the chef was, one sample a metre: x in .x, how c
 export const U = {
   uT: { value: 0 }, uGust: { value: 0 }, uSeason: { value: 0 }, uRavine: { value: 0 },
   uSun: { value: new THREE.Vector3(0.16, 0.42, -0.89).normalize() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uZen: { value: new THREE.Color() },
-  uNight: { value: 0 }, uChef: { value: new THREE.Vector4() }, uPast: { value: Array.from({ length: PAST }, () => new THREE.Vector2()) }, uMap: { value: null }, uSide: { value: 0 }, uEdge: { value: new THREE.Vector2(1e9, 1) }, // where the ground next changes level, and 1 while it is not moving
+  uNight: { value: 0 }, uChef: { value: new THREE.Vector4() }, uPast: { value: Array.from({ length: PAST }, () => new THREE.Vector2()) }, uMap: { value: null }, uSide: { value: 0 }, uEdge: { value: new THREE.Vector2(1e9, 1) }, uChill: { value: 0 }, uStrange: { value: new THREE.Color(1, 1, 1) }, // chill: share of what falls that is snow already; strange: the loop's tint
+  // where the ground next changes level, and 1 while it is not moving
 };
 export const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const sat = v => v < 0 ? 0 : v > 1 ? 1 : v, smooth = (a, b, x) => { const t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -25,17 +26,19 @@ const tA = new THREE.Color(), tB = new THREE.Color(), KEY = ['zen', 'sky', 'haze
 export const LIGHT = { zen: new THREE.Color(), sky: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), sun: new THREE.Color(), el: 0, az: 0, night: 0, dir: new THREE.Vector3() };
 // a boss gauntlet leans the light towards its own colours: k = how far, set = its numbers (see bossets.js)
 export const MOOD = { k: 0, id: '', set: null }, LAST = { season: 0, time: 0 };
+// a later loop, or the night market, does the same but stays: run = frames for which the sky still has to follow (see journeyset.js)
+export const LOOK = { k: 0, set: null, run: 0 };
 export function mixLight(season, time) {
   LAST.season = season; LAST.time = time;
   const d = ((time % 4) + 4) % 4, i = Math.floor(d), f = d - i, a = DAY[i], b = DAY[(i + 1) % 4], s = Math.min(3, Math.max(0, season)), j = Math.min(2, Math.floor(s)), g = s - j, p = TINT[j], q = TINT[j + 1], L = LIGHT;
   for (const k of KEY) L[k].lerpColors(a[k], b[k], f); for (const k of ['el', 'az', 'night']) L[k] = a[k] + (b[k] - a[k]) * f;
-  const k = p.k + (q.k - p.k) * g; tint(L.haze, tA.lerpColors(p.haze, q.haze, g), k); tint(L.sky, tA, k * .6); tint(L.glow, tB.lerpColors(p.glow, q.glow, g), k * .8); if (MOOD.k > 0) { const A = MOOD.set.a; for (const n of KEY) L[n].lerp(A[n], MOOD.k); L.night += (MOOD.set.night - L.night) * MOOD.k; }
+  const k = p.k + (q.k - p.k) * g; tint(L.haze, tA.lerpColors(p.haze, q.haze, g), k); tint(L.sky, tA, k * .6); tint(L.glow, tB.lerpColors(p.glow, q.glow, g), k * .8); if (LOOK.k > 0 && LOOK.set) { const A = LOOK.set.a; for (const n of KEY) L[n].lerp(A[n], LOOK.k); L.night += (LOOK.set.night - L.night) * LOOK.k; } if (MOOD.k > 0) { const A = MOOD.set.a; for (const n of KEY) L[n].lerp(A[n], MOOD.k); L.night += (MOOD.set.night - L.night) * MOOD.k; }
   L.dir.set(Math.sin(L.az) * Math.cos(L.el), Math.sin(L.el), -Math.cos(L.az) * Math.cos(L.el)); return L;
 }
 // the same steps as relight() in alive.js, run while a mood is on
 let moodOn = false;
 export function moodLight(scene) {
-  if (!MOOD.k && !moodOn) return; moodOn = MOOD.k > 0;
+  if (!MOOD.k && !moodOn && !LOOK.run) return; moodOn = MOOD.k > 0; if (LOOK.run > 0) LOOK.run--;
   const season = LAST.season, L = mixLight(season, LAST.time), white = Math.max(0, season - 2) * (1 - L.night); L.glow.multiplyScalar(1 - .6 * white); L.haze.multiplyScalar(1 - .3 * white);
   U.uNight.value = L.night; U.uSunCol.value.copy(L.sun); U.uGlow.value.copy(L.glow); U.uHaze.value.copy(L.haze); U.uSky.value.copy(L.sky); U.uZen.value.copy(L.zen);
   if (scene.fog) { scene.fog.color.copy(L.haze); scene.fog.density = .0036 + .0012 * L.night + .0008 * Math.max(0, season - 2) + (MOOD.set ? MOOD.set.fog * MOOD.k : 0); }

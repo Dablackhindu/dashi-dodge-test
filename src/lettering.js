@@ -3,8 +3,8 @@
 //   fill = letters, move = how it arrives (MOVES), size = % of the picture's height, rank = the bigger one wins, ms = how long, back = what is painted behind it
 export const INK = '#2b2030', PAPER = '#fdf4e3', RED = '#d8391f', GOLD = '#ffc93f';
 export const CALLS = {
-  near:    { fill: '#ffb9c8', move: 'streak', size: 6.2, rank: 1, ms: 720 },
-  note:    { fill: PAPER, move: 'rise', size: 6.5, rank: 2, ms: 1500 },
+  near:    { fill: '#ffb9c8', move: 'streak', size: 6.2, rank: 1, ms: 720, back: 'ink' },
+  note:    { fill: PAPER, move: 'rise', size: 6.5, rank: 2, ms: 1500, back: 'ink' },
   place:   { fill: '#c9efb4', move: 'banner', size: 8, rank: 3, ms: 1900, back: 'ink' },
   back:    { fill: GOLD, move: 'snap', size: 8, rank: 4, ms: 1300 },
   steal:   { fill: '#c7b8f2', move: 'snap', size: 9.5, rank: 4, ms: 1700 },
@@ -57,7 +57,7 @@ export const LETTER_CSS = () => `
 #hud{--ink:${INK};--paper:${PAPER};--red:${RED};--gold:#f2b233;--show:"Dashi Display","Dashi Text",sans-serif;--text:"Dashi Text",system-ui,sans-serif;--sheet:${paper(400, 420, 7, 14)};--strip:${paper(600, 90, 5, 12)};--row:${band(RED)};--wood:${wood(420, 380)};--board:${wood(560, 130)};--seal:${seal()};--b-ink:${band(INK)};--b-red:${band('#c92f18')};--b-gold:${band('#f2b233')};--blot:${blot()};--slash:${slash()}}
 #hud .fx{position:absolute;inset:0;overflow:hidden}
 #hud .fx>*{position:absolute;opacity:0;will-change:transform,opacity}
-#hud .call{left:0;right:0;top:9%;text-align:center;transform-origin:50% 50%;font-size:9vh}
+#hud .call{left:0;right:0;top:3.4%;text-align:center;transform-origin:50% 50%;font-size:9vh}
 #hud .call.plaque{transform-origin:50% -60%}
 #hud .call .in{position:relative;display:inline-block;padding:.08em .5em .12em;white-space:nowrap}
 #hud .call .bk{position:absolute;z-index:-1;inset:-.12em -.9em -.16em;background:center/100% 100% no-repeat;transform-origin:0 50%}
@@ -66,41 +66,46 @@ export const LETTER_CSS = () => `
 #hud .lt,#hud .call .w{font-family:var(--show);font-weight:400;-webkit-text-stroke:.17em var(--ink);paint-order:stroke fill;stroke-linejoin:round;line-height:1.02;text-shadow:.035em .035em 0 var(--paper),-.035em -.035em 0 var(--paper),.035em -.035em 0 var(--paper),-.035em .035em 0 var(--paper),0 .1em .16em rgba(43,32,48,.45)}
 #hud .call .w{position:relative;display:block}#hud .call .w span{display:inline-block;white-space:pre}#hud .call .w .ln{display:block}#hud .call .w .ln+.ln{margin-top:-.1em;font-size:1.12em}
 /* the font's own + is tiny and reads as a minus, so it is painted: two strokes in the letters' colour, ink round them */
-#hud .plus{position:relative;display:inline-block;width:.56em;height:.56em;margin:0 .1em 0 .06em;vertical-align:.02em;transform:rotate(-5deg);filter:drop-shadow(.05em 0 0 var(--ink)) drop-shadow(-.05em 0 0 var(--ink)) drop-shadow(0 .05em 0 var(--ink)) drop-shadow(0 -.05em 0 var(--ink))}#hud .plus::before,#hud .plus::after{content:"";position:absolute;background:currentColor;left:0;right:0;top:38%;height:26%;border-radius:40% 12% 45% 10%}#hud .plus::after{left:37%;right:37%;top:0;height:100%;border-radius:12% 45% 10% 40%}
+#hud .plus{display:inline-block;width:.56em;height:.56em;margin:0 .1em 0 .06em;vertical-align:.02em;transform:rotate(-5deg);overflow:visible}
 #hud .call .w .a{display:block;clip-path:polygon(-9% -30%,109% -30%,109% 40%,78% 58%,64% 36%,47% 62%,31% 40%,16% 60%,-9% 46%)}#hud .call .w .b{position:absolute;inset:0;clip-path:polygon(-9% 46%,16% 60%,31% 40%,47% 62%,64% 36%,78% 58%,109% 40%,109% 130%,-9% 130%)}
-#hud .call .sm{display:block;font:700 max(17px,2.7vh)/1.15 var(--text);color:var(--paper);-webkit-text-stroke:.24em var(--ink);paint-order:stroke fill;margin-top:.3em;white-space:normal}
+#hud .call .sm{display:block;font:700 max(17px,2.4vh)/1.15 var(--text);color:var(--paper);-webkit-text-stroke:.24em var(--ink);paint-order:stroke fill;margin-top:.3em;white-space:normal}
+#hud .call .sm.br{width:max-content;max-width:88vw;margin:.4em auto 0;padding:.4em 1.7em .5em;background:var(--b-ink) center/100% 100% no-repeat} /* a small line with nothing painted behind the call gets its own dark brush */
 #hud .badge{left:26px;top:158px;transform-origin:0 50%;padding:9px 24px 10px;background:var(--seal) center/100% 100%;font:400 max(24px,3.2vh)/1 var(--show);color:var(--paper);white-space:nowrap}
 #hud .chain{right:26px;top:158px;font-size:44px;color:${GOLD};transform-origin:100% 50%}
 #hud .ring{left:0;top:0;width:44vh;height:44vh;margin:-22vh}#hud .ring svg{position:absolute;inset:0;overflow:visible}
-#hud .stamp{left:50%;top:17.5%;width:44vh;height:44vh;margin:-22vh}#hud .stamp svg{width:100%;height:100%}
-#hud .sweep{left:-12vw;right:-12vw;top:2%;height:32%;background:center/100% 100% no-repeat}#hud .sweep.full{top:-6%;height:112%}
+#hud .stamp{left:50%;top:11.5%;width:23vh;height:23vh;margin:-11.5vh}#hud .stamp svg{width:100%;height:100%}
+#hud .sweep{left:-12vw;right:-12vw;top:-1%;height:20%;background:center/100% 100% no-repeat}#hud .sweep.full{top:-6%;height:112%}
 /* the gold of PATHBREAKER stays on the top and the two edges: the path is never covered */
 #hud .goldbox{inset:0;overflow:hidden;opacity:1}#hud .goldbox.full{-webkit-mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8% 92%,#000 99%);mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8% 92%,#000 99%)}#hud .goldbox .sweep{position:absolute;opacity:0;will-change:transform,opacity}
 #hud .stroke{left:-6vw;right:-6vw;top:3%;height:30%;background:var(--b-ink) center/100% 100% no-repeat;transform-origin:0 50%}
 #hud .slash{top:6%;bottom:6%;width:max(46px,7vw);background:var(--slash) center/100% 100% no-repeat}#hud .slash.l{left:0}#hud .slash.r{right:0}
-#hud.warm .fx>*{opacity:.02!important}
 @media (orientation:portrait){#hud .call{top:26%}#hud .badge{left:12px;top:184px;font-size:22px}#hud .stamp{top:32%}#hud .sweep{top:21%;height:22%}#hud .stroke{top:22%;height:21%}#hud .chain{top:146px;font-size:36px}}
 @media (max-height:620px){#hud .call{top:7%}#hud .badge{top:118px;font-size:20px}#hud .chain{top:146px;font-size:34px}}
 @media (max-height:620px) and (orientation:landscape){#hud .call .sm{font-size:15px}}`;
 
-const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), plus = t => esc(t).replace(/\+/g, '<i class="plus"></i>');
+// one drawn path, not four shadow filters: those cost 170 ms at the first hit
+export const PLUS = `<svg class="plus" viewBox="0 0 56 56" aria-hidden="true"><path d="M20 3L36 1V20L55 19L53 36L36 35L37 54L19 53L20 36L1 37L3 20L20 21Z" fill="currentColor" stroke="${INK}" stroke-width="12" stroke-linejoin="round" paint-order="stroke"/></svg>`;
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), plus = t => esc(t).replace(/\+/g, PLUS);
 export function createCalls(root, onBig) {
   const fx = document.createElement('div'); fx.className = 'fx'; fx.setAttribute('aria-hidden', 'true');
   const seg = n => { let s = ''; for (let i = 0; i < n; i++) { const a = i / n * 6.283, b = (i + .82) / n * 6.283, c = q => f1(100 + Math.cos(q) * 78) + ' ' + f1(100 + Math.sin(q) * 78); s += `<path d="M${c(a)}A78 78 0 0 1 ${c(b)}"/>`; } return s; };
   fx.innerHTML = `<div class="goldbox"><div class="sweep"></div></div><div class="stroke"></div><div class="slash l"></div><div class="slash r"></div><div class="stamp gold">${brushRing('#f2b233')}</div><div class="stamp ink">${brushRing(INK)}</div><div class="stamp red">${brushRing(RED)}</div><div class="ring gold">${brushRing('#ffd24a', 18)}</div><div class="ring bits"><svg viewBox="0 0 200 200" fill="none" stroke="#9fe0ff" stroke-width="9" stroke-linecap="round">${seg(9)}</svg></div><div class="chain lt"></div><div class="badge"></div><div class="call"></div>`;
   root.append(fx); const $ = s => fx.querySelector(s), box = $('.call'), badge = $('.badge'), chain = $('.chain'), sweep = $('.sweep'), stroke = $('.stroke'), sl = [$('.slash.l'), $('.slash.r')], ring = $('.ring.gold'), bits = $('.ring.bits'), bit = [...bits.querySelectorAll('path')], stamps = { gold: $('.stamp.gold'), ink: $('.stamp.ink'), red: $('.stamp.red') };
-  const mq = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), on = new Map(), chef = { x: .5, y: .6 }; let rank = 0, until = 0, coins = 0, coinT = 0;
+  const mq = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), on = new Map(), chef = { x: .5, y: .6 }; let rank = 0, until = 0, gone = 0, coins = 0, coinT = 0, queue = [], qt = 0;
+  // one big message at a time: small news shrinks to the badge at the left, big news waits its turn (up to six seconds)
+  const later = () => { clearTimeout(qt); if (queue.length) qt = setTimeout(() => { if (performance.now() < until) return later(); const q = queue.shift(); if (performance.now() - q.at < 6000) api.call(...q.say); later(); }, Math.max(60, until - performance.now() + 40)); };
   const run = (e, f, ms, wait = 0, easing = 'linear', fill = wait ? 'backwards' : 'none') => { const a = e.animate(f, { duration: ms, delay: wait, easing, fill }); on.set(e, a); a.onfinish = () => { if (on.get(e) === a) on.delete(e); }; return a; }, one = (e, ...a) => { on.get(e)?.cancel(); return run(e, ...a); };
   const small = (text, colour = '') => { badge.innerHTML = plus(text); one(badge, api.calm ? FADE : [{ opacity: 0, transform: 'scale(1.8) rotate(-8deg)' }, { opacity: 1, transform: 'scale(1) rotate(-3deg)', offset: .1 }, { opacity: 1, transform: 'scale(1) rotate(-3deg)', offset: .82 }, { opacity: 0, transform: 'scale(.9) rotate(-3deg)' }], 1300); };
   const api = {
-    el: fx, chef, calm: !!mq?.matches, get rank() { return performance.now() < until ? rank : 0; },
-    hold(kind) { rank = CALLS[kind].rank; until = performance.now() + CALLS[kind].ms; on.get(box)?.cancel(); },
+    el: fx, chef, calm: !!mq?.matches, scroll: null, get rank() { return performance.now() < until ? rank : 0; }, get left() { return Math.max(0, gone - performance.now()); }, // ms until the big place is empty again
+    hold(kind) { api.scroll?.tuck(); rank = CALLS[kind].rank; until = performance.now() + CALLS[kind].ms; gone = until + 250; on.get(box)?.cancel(); },
     // the only door for words over the game. Returns true when it was shown big.
     call(kind, text, sub = '', fill = '') {
-      const c = CALLS[kind], now = performance.now(); if (now < until && c.rank < rank) { small(text); return false; }
-      rank = c.rank; until = now + c.ms * .8; onBig?.(); const calm = api.calm, mv = MOVES[c.move], lines = c.move === 'stack' ? text.split('|') : null, n = lines ? Math.max(...lines.map(l => l.length)) * 1.12 : text.length + (text[0] === '+' ? .6 : 0);
+      const c = CALLS[kind], now = performance.now(); if (now < until && c.rank < rank) { if (c.rank >= 6 && queue.length < 2) { queue.push({ at: now, say: [kind, text, sub, fill] }); later(); } else small(text.replace('|', ' ')); return false; }
+      if (api.scroll?.open) { if (c.rank < 5) { small(text); return false; } api.scroll.tuck(); }
+      rank = c.rank; until = now + c.ms * .8; gone = now + c.ms; onBig?.(); const calm = api.calm, mv = MOVES[c.move], lines = c.move === 'stack' ? text.split('|') : null, n = lines ? Math.max(...lines.map(l => l.length)) * 1.12 : text.length + (text[0] === '+' ? .6 : 0);
       const word = lines ? lines.map(l => `<span class="ln">${esc(l)}</span>`).join('') : c.move === 'split' ? `<span class="a">${esc(text)}</span><span class="b">${esc(text)}</span>` : c.move === 'snap' ? [...text].map(l => `<span>${plus(l)}</span>`).join('') : plus(text);
-      box.className = 'call ' + c.move; box.style.fontSize = `min(${c.size}vh,${f1(178 / (n + (c.back ? 2.6 : .6)))}vw)`; box.innerHTML = `<div class="in">${c.back ? `<div class="bk ${c.back}"></div>` : ''}<div class="w" style="color:${fill || c.fill}">${word}</div>${sub ? `<div class="sm">${esc(sub)}</div>` : ''}</div>`;
+      box.className = 'call ' + c.move; box.style.fontSize = `min(${f1(c.size * .78)}vh,${f1(178 / (n + (c.back ? 2.6 : .6)))}vw)`; box.innerHTML = `<div class="in">${c.back ? `<div class="bk ${c.back}"></div>` : ''}<div class="w" style="color:${fill || c.fill}">${word}</div>${sub ? `<div class="sm${c.back ? '' : ' br'}">${esc(sub)}</div>` : ''}</div>`;
       if (calm) { one(box, FADE, c.ms); return true; }
       const w = box.querySelector('.w'), bk = box.querySelector('.bk');
       if (c.move === 'burst') one(box, [{ opacity: 0, transform: `translate(${f1((chef.x - .5) * 100)}vw,${f1((chef.y - .16) * 100)}vh) scale(.12)` }, { opacity: 1, transform: 'scale(1.22) rotate(-4deg)', offset: Math.min(.12, 145 / c.ms) }, { transform: 'scale(.96) rotate(-2deg)', offset: .2 }, { opacity: 1, transform: 'rotate(-2deg)', offset: .82 }, { opacity: 0, transform: 'scale(1.15) rotate(-2deg)' }], c.ms); else one(box, mv.box, c.ms);
@@ -120,7 +125,7 @@ export function createCalls(root, onBig) {
     sweep(colour, full = false) { if (api.calm) return; sweep.className = full ? 'sweep full' : 'sweep'; sweep.parentNode.className = full ? 'goldbox full' : 'goldbox'; sweep.style.backgroundImage = `var(--b-${colour})`; const o = full ? .62 : .8; one(sweep, [{ opacity: o, transform: 'translateX(-112%) rotate(-4deg)' }, { opacity: o, transform: 'translateX(0) rotate(-4deg)', offset: .42 }, { opacity: 0, transform: 'translateX(70%) rotate(-4deg)' }], full ? 560 : 480, 0, 'ease-out'); },
     slash() { const f = api.calm ? [{ opacity: 0 }, { opacity: .6, offset: .2 }, { opacity: 0 }] : [{ opacity: 0, transform: 'scaleY(.2)' }, { opacity: 1, transform: 'scaleY(1)', offset: .2 }, { opacity: 0, transform: 'scaleY(1.05)' }]; for (const e of sl) one(e, f, 420); },
     stroke() { one(stroke, api.calm ? [{ opacity: 0 }, { opacity: .7, offset: .1 }, { opacity: 0 }] : [{ opacity: .94, transform: 'scaleX(0) rotate(-5deg)' }, { opacity: .94, transform: 'scaleX(1) rotate(-5deg)', offset: .09 }, { opacity: .85, transform: 'scaleX(1) rotate(-5deg)', offset: .4 }, { opacity: 0, transform: 'scaleX(1.02) rotate(-5deg)' }], 1500); },
-    clear() { for (const a of on.values()) a.cancel(); on.clear(); rank = until = coins = coinT = 0; },
+    clear() { for (const a of on.values()) a.cancel(); on.clear(); clearTimeout(qt); queue.length = 0; rank = gone = until = coins = coinT = 0; },
   };
   mq?.addEventListener?.('change', () => { api.calm = mq.matches; });
   return api;

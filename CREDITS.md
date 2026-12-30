@@ -22,4 +22,4 @@ Voice: Vilaa2404 (CC BY 4.0). Taiko: whatsanickname4u, played by Dave Thayer (CC
 Takota by Khurasan (free for personal and commercial use). Quicksand Bold by Andrew Paglinawan (SIL Open Font License 1.1). https://www.dafont.com/takota.font, https://www.dafont.com/quicksand.font.
 
 ## Characters, obstacles and food (all CC0)
-Ready-made models by Kay Lousberg (KayKit), Quaternius, Kenney and MilkAndBanana, some changed for this game.
+Ready-made models by Kay Lousberg (KayKit), Quaternius, Kenney and MilkAndBanana, some changed for this game. The Noodle Dragon pick-up uses the bowl and toppings of "Ramen" by Quaternius: https://poly.pizza/m/DTOzkHhvDK

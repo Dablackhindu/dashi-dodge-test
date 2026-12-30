@@ -1,5 +1,5 @@
 // Dashi Dodge: sound. initAudio(bus) -> {start(), update(dt,state), setMuted(b)}.
-// Nothing is played until a key has been pressed: the player is built silent and suspended, so that press is answered at once. Assets are built by tools/audio_build.py.
+// Nothing is played until a key has been pressed: the player is built silent and suspended, so that press is answered at once. Assets are built by tools/audio_build.py, audio_calls.py, audio_extra.py and audio_stage3.py, in that order.
 const DIR = new URL('../assets/audio/', import.meta.url);
 
 // the nine music loops are the same length, start on the same sample and are only ever faded
@@ -11,19 +11,20 @@ const SEASONS = [[1, .45, 0, 0], [.7, .6, 0, 0], [.3, 1, 0, .12], [.04, .3, 0, 1
 const SEASON_NAMES = { spring: 0, blossom: 0, summer: 1, green: 1, autumn: 2, maple: 2, red: 2, winter: 3, snow: 3 };
 // how loud menu drums and the long call are, in dB. Tune here. start = entering the game or carrying on from pause; quiet = shop and shrine
 const MENU_DB = { start: 0, quiet: -5, menu: -3 };
-const PLACES = { title: 'start', start: 'start', resume: 'start', shop: 'quiet', shrine: 'quiet' };
+const PLACES = { title: 'start', start: 'start', resume: 'start', shop: 'quiet', stall: 'quiet', shrine: 'quiet' };
 // one call at a time: a call only starts over one of the same rank or lower
-const RANK = { confirm: 1, streak: 2, stage: 3, gStart: 3, gClear: 4, shield: 5, power: 5, meter: 6, gate: 6, hit: 7, path: 8, end: 9 };
+const RANK = { confirm: 1, streak: 2, stage: 3, gStart: 3, gClear: 4, lantern: 4, skill: 4, dish: 4, shield: 5, power: 5, special: 5, meter: 6, gate: 6, hit: 7, dragon: 7, path: 8, end: 9 };
 const LONGS = ['c_long1', 'c_long2', 'c_long3', 'c_long4'], SHORTS = ['c_short1', 'c_short2', 'c_short3', 'c_short4'];
 const BIGS = ['tk_big1', 'tk_big2', 'tk_big3'], TAPS = ['tk_menu1', 'tk_menu2', 'tk_menu3', 'tk_menu4'], CRACKS = ['ts_crack1', 'ts_crack2', 'ts_crack3'];
 const MENU_FIRST = [...TAPS, ...LONGS];                      // unpacked before everything else, so the first key press can be answered
-const POWER_LIFT = { magnet: .97, shield: .92, dash: 1.1, slow: .88, multi: 1.04, fortune: 1.0, purge: 1.07, cat: 1.13 };
+const POWER_LIFT = { magnet: .97, shield: .92, dash: 1.1, spring: 1.15, twin: 1.02, multi: 1.04, fortune: 1.0, purge: 1.07, cat: 1.13 };
 const COIN_STEPS = [0, 2, 5, 7, 9, 12, 14, 17];
 const WOOD = /crate|barrel|basket|cart|pole|bamboo|tool/, METAL = /pan|knives|knife|board/, CLOTH = /noren|beam|cloth|lantern/, WET = /puddle|soy|water|stream|splash/;
 // what each background character sounds like before it throws, and what lands
 const WARN = { tanuki: 'w_tanuki', macaque: 'w_macaque', monkey: 'w_macaque', crow: 'w_crow', porter: 'w_porter', gardener: 'w_gardener', cutter: 'w_cutter', boar: 'w_boar', bull: 'w_boar', kappa: 'w_kappa', frog: 'w_kappa', koi: 'w_koi' };
 const LANDS = [[/barrel/, 'l_barrel'], [/splat/, 'l_splat'], [/swoop|swing/, 'l_swoop'], [/ladder/, 'l_ladder'], [/leaf|snow/, 'l_leaves'], [/cane/, 'l_cane'], [/boar|bull/, 'l_boar'], [/koi|stone_sink/, 'l_splash'], [/umbrella/, 'hit_cloth']];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const LANTERN_BLOW = 1.65;                                   // when the fifth lantern's drum lands, printed by audio_stage3.py
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const kindOf = d => String(d.kind ?? d.obstacle ?? d.power ?? d.type ?? d.name ?? '').toLowerCase();
 
@@ -32,9 +33,9 @@ export function initAudio(bus, opts = {}) {
   let callBus, call = null, lastCall = '', lastConfirm = -9, lastMove = -9, hover = null, mode = 'title', graceAt = 0, woken = false;
   let out, master, music, duck, amb, ambDuck, sfxBus;
   const buf = {}, bytes = {}, played = {}, layer = {}, last = {}, lastAt = {};
-  const target = new Float64Array(MUSIC.length + BEDS.length + BOSS.length).fill(-1);
+  const target = new Float64Array(MUSIC.length + BEDS.length + BOSS.length + 1).fill(-1);
   const now = { x: 0, age: 25, speed: 8, streak: 0, route: 'corridor', season: 0 };
-  let boss = '', loud, tension = false, voices = 0, coinCombo = 0, lastCoin = -9, lastStep = -1, woodTurn = 0, slideSrc = null, graceSrc = null, hushed = false, paused = false;
+  let boss = '', loud, tension = false, dragonLeft = 0, voices = 0, coinCombo = 0, lastCoin = -9, lastStep = -1, woodTurn = 0, slideSrc = null, graceSrc = null, hushed = false, paused = false;
   const warn = e => { if (!warned) { warned = true; console.warn('audio unavailable:', e && e.message || e); } };
 
   // fetch (silently) straight away so the first key press is answered quickly
@@ -109,7 +110,7 @@ export function initAudio(bus, opts = {}) {
       await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await ctx.decodeAudioData(bytes[n].slice(0)); }));
       const when = ctx.currentTime + (opts.context ? 0 : .1);
       for (const n of MUSIC) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
-      for (const n of BOSS_MUSIC) if (buf[n]) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
+      for (const n of [...BOSS_MUSIC, 'm_dragon']) if (buf[n]) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
       for (const n of BEDS) { layer[n] = gain(0, amb); loopSource(n, layer[n], when); }
       ready = true; mix(true);
     }).catch(warn);
@@ -141,8 +142,9 @@ export function initAudio(bus, opts = {}) {
   function mix(instant) {
     const old = smooth(29, 60, now.age), young = 1 - old, rav = now.route === 'ravine' ? 1 : 0;
     const hi = 1 - .15 * old;                                  // the bed thins as he ages
-    const calm = boss ? .55 : 1;                               // the tune steps back for a boss
+    const calm = dragonLeft > 0 ? .3 : boss ? .55 : 1;         // the tune steps back for a boss, and further for the dragon's flute
     for (let i = 0; i < BOSS.length; i++) if (layer[BOSS_MUSIC[i]]) set(13 + i, BOSS_MUSIC[i], boss === BOSS[i] ? 1 : 0, boss ? .5 : .9, instant);
+    if (layer.m_dragon) set(16, 'm_dragon', dragonLeft > 0 ? 1 : 0, dragonLeft > 0 ? .12 : .5, instant);
     set(0, 'm_c_base', (1 - rav) * hi, .8, instant);
     set(1, 'm_c_mel', calm * (1 - rav) * (.06 + .94 * young), 1.0, instant);
     set(2, 'm_r_base', rav * hi, .8, instant);
@@ -228,7 +230,7 @@ export function initAudio(bus, opts = {}) {
     return c;
   }
   const drum = (list, vol, rate = 1, at = 0) => live() && sound(pick(list), callBus, vol, rate, ctx.currentTime + at);
-  const placeOf = p => PLACES[p || (mode === 'title' ? 'title' : mode === 'shrine' ? 'shrine' : '')] || 'menu';
+  const placeOf = p => PLACES[p || (mode === 'title' ? 'title' : mode === 'shrine' || mode === 'stall' ? mode : '')] || 'menu';
   let turn = 0;
   function move(dir = 0, place) {
     if (!live()) return; const t = clock(); if (t - lastMove < 25) return; lastMove = t;
@@ -242,6 +244,17 @@ export function initAudio(bus, opts = {}) {
     const c = shout('confirm', [[take, 0], [TAPS[0], (manifest?.calls.drop[take] || 2) / low, .8, 1]], v, .55);
     if (c) c.from = mode; else drum(TAPS, .8 * v);
   }
+
+  // the Noodle Dragon: a run-up and a blow, then its own music layer until powerEnd
+  function dragon() {
+    if (dragonLeft > 11) return;                                 // `power` and `dragon` for the same pickup are one start
+    dragonLeft = 12; mix(false);                                 // 12 s is only a safety net if powerEnd never comes
+    play('dragon_in', 1); dip(duck, .25, .5, .25, .02);
+    shout('dragon', [['c_group', .5, 1.06], ['c_short3', 1.75, 1.15, .9]], 1.05, 1);
+  }
+  function dragonEnd() { if (dragonLeft > 0) { dragonLeft = 0; play('dragon_out', .9); mix(false); } }
+  const noDragon = () => { dragonLeft = 0; };
+  const fraction = p => clamp(p > 1 ? p / 100 : +p || 0, 0, 1);
 
   const vary = w => 1 - w / 2 + Math.random() * w;
   const on = {
@@ -268,13 +281,37 @@ export function initAudio(bus, opts = {}) {
     },
     power(d) {
       const k = kindOf(d);
+      if (/dragon/.test(k)) return dragon();
       const n = /cat|lucky_cat/.test(k) ? 'lucky_cat' : /magnet/.test(k) ? 'pow_magnet' : /shield/.test(k) ? 'pow_shield' : /dash/.test(k) ? 'pow_dash' :
-        /slow/.test(k) ? 'pow_slow' : /multi|coin/.test(k) ? 'pow_multi' : /purge/.test(k) ? 'pow_purge' : 'pow_fortune';
-      play(n, .9);
+        /spring/.test(k) ? 'pow_spring' : /twin/.test(k) ? 'pow_twin' : /multi|coin/.test(k) ? 'pow_multi' : /purge/.test(k) ? 'pow_purge' : 'pow_fortune';
+      play(n, .9); if (n === 'pow_twin') play(n, .6, 1.122, .14, now.x * .5 + 4);      // answered from the other side
       const up = POWER_LIFT[n === 'lucky_cat' ? 'cat' : n.slice(4)];
       drum(BIGS, .75, 1.25 * up); shout('power', [[SHORTS, .03, up, 1, up * 1.16]]);
     },
-    powerEnd(d) { play(/shield/.test(kindOf(d)) ? 'shield_break' : 'power_end', .75); },
+    powerEnd(d) { if (/dragon/.test(kindOf(d))) return dragonEnd(); play(/shield/.test(kindOf(d)) ? 'shield_break' : 'power_end', .75); },
+    dragon(d) { if (d.on === false) dragonEnd(); else dragon(); },
+    spring(d) { on.power({ ...d, kind: 'spring' }); },
+    twin(d) { on.power({ ...d, kind: 'twin' }); },
+    // high roads
+    highStart() { play('high_start', .85); dip(duck, .7, .7, .6); },
+    highEnd() { play('high_end', .75); },
+    liftHard(d) { play('lift_hard', .95, 1, 0, d.x); drum(CRACKS, .5); },
+    // the taiko comes nearer with each lantern; the fifth promises the boss
+    lantern(d) {
+      const n = clamp(Math.round(+d.n || 1), 1, 5);
+      play('lantern' + n, n < 5 ? 1.1 : 1.3); if (n < 5) return dip(duck, .5 - .04 * n, .3 * n + .3, .6, .1);
+      dip(duck, .3, 2.6, 1.6, .25); dip(ambDuck, .4, 2.6, 1.6, .25);
+      shout('lantern', [[LONGS, LANTERN_BLOW + .55, .8]], .5, 1);                             // far off and low: it has heard him
+    },
+    // passed a breakable without enough: half a blow, then a question. The nearer he was, the higher and clearer it asks
+    breakMiss(d) { const p = fraction(d.pct); play('break_miss', .8, 1, 0, d.x); play('break_tease', .45 + .45 * p, .9 + .3 * p, .22, d.x); },
+    // cooking, skills, screens
+    dishCooked() { play('dish_cooked', .9); dip(duck, .55, 1, .6); shout('dish', [[SHORTS, .62, 1.05, .8]], 1, 1); },
+    ingredientLost(d) { play('ingredient_lost', .7, 1, .3, d.x); },                            // just after the hit that caused it
+    skillGained(d) { const l = clamp(+d.level || 1, 1, 3); play('skill_gain', .9, [1, 1.122, 1.26][l - 1]); dip(duck, .5, 1, .6); shout('skill', [[SHORTS, .34, .94 + .06 * l]], .9, 1); },
+    special(d) { const n = 'sp_' + d.style; play(buf[n] ? n : 'sp_blade', .95); shout('special', [[SHORTS, .1, 1.1]], 1, .55); },
+    inkSweep() { play('ink_sweep', .6, vary(.1)); },
+    stall() { play('stall', .85); dip(duck, .6, 1, .6); },
     near(d) { play('near', .8, 1 + .05 * Math.min(now.streak, 5), 0, d.x); drum(CRACKS, .28, 1.1); },
     streak() { play('streak', .85); if (Math.random() > .6 * elder()) shout('streak', [[SHORTS, 0, 1.12, .75]], 1, .6); },
     hit(d) {
@@ -302,7 +339,7 @@ export function initAudio(bus, opts = {}) {
     stage() { play('stage', .6, 1, 1.3); shout('stage', [['tk_big1', 1.25, .75, 1.1], [LONGS, 1.3, .82]], .78, .45); },
     gauntletStart() { tension = true; play('g_start', .85); shout('gStart', [['c_short3', .1, 1.05], [BIGS, .62, 1], ['c_short2', .8, .85]], 1, .55); },
     gauntletClear() { tension = false; play('g_clear', .8); drum(BIGS, .9); shout('gClear', [['c_group', .02]]); },
-    gauntletFail() { tension = false; boss = ''; play('g_fail', .85, 1, .5); },
+    gauntletFail() { noDragon(); tension = false; boss = ''; play('g_fail', .85, 1, .5); },
     shrine(d) { play('shrine', .85, 1, 0, d.x); dip(duck, .5, 1.6, .8); },
     learn() { play('learn', .85); dip(duck, .5, 1.0); },
     meterFull() { play('meter_full', .5); play('bell_deep', 1); shout('meter', [['c_short2', .15, .9, .8], ['c_short4', .75, 1, .9], ['c_short3', 1.3, 1.12, 1]], 1, .5); },
@@ -331,7 +368,7 @@ export function initAudio(bus, opts = {}) {
       if (d.id === 'cedar') { play('cedar_fall', 1); dip(duck, .3, 1.2, 1); }
       else if (d.id === 'wheel') { play('l_barrel', 1, .55); play('wheel_roll', .95); dip(duck, .55, 2.4, .8); }
     },
-    food(d) { const k = kindOf(d); play(/tuna/.test(k) ? 'food_tuna' : 'food', .8, /maki/.test(k) ? 1.12 : /tempura/.test(k) ? 1.26 : 1, 0, d.x); },
+    food(d) { const k = kindOf(d); play(/tuna/.test(k) ? 'food_tuna' : 'food', .8, /maki/.test(k) ? 1.12 : /wasabi/.test(k) ? 1.5 : /tempura/.test(k) ? 1.26 : 1, 0, d.x); },
     bento() { play('bento', .95, 1, .12); dip(duck, .5, 1, .6); },
     eventWait() { play('near', .5, .7); },
     crash() { play('hit_wood1', 1, .5); play('hit_wood2', .8, .62, .07); }, // the weight of it, exactly when it lands on the path
@@ -343,7 +380,7 @@ export function initAudio(bus, opts = {}) {
     },
     grace() {
       if (hushed) return;
-      hushed = true; tension = false; boss = '';
+      noDragon(); hushed = true; tension = false; boss = '';
       ramp(music.gain, 0, .3); ramp(amb.gain, .45, .8);
       if (!buf.grace) return;
       const src = ctx.createBufferSource(); src.buffer = buf.grace;
@@ -351,7 +388,7 @@ export function initAudio(bus, opts = {}) {
       graceSrc = { src, g }; played.grace = (played.grace || 0) + 1;
     },
     summary() { play('summary', .8); },
-    restart() { tension = false; boss = ''; now.streak = 0; endGrace(); play('restart', .85); },
+    restart() { noDragon(); tension = false; boss = ''; now.streak = 0; endGrace(); play('restart', .85); },
   };
   for (const type in on) bus.addEventListener(type, e => {
     if (!ready || (!opts.context && ctx.state !== 'running')) return;
@@ -376,6 +413,7 @@ export function initAudio(bus, opts = {}) {
       else if (call && call.kind === 'confirm' && call.from === 'pause') ramp(call.g.gain, db(MENU_DB.start), .01);
     }
     if (state.boss !== undefined) boss = state.boss && !state.boss.done ? String(state.boss.id) : '';
+    if (dragonLeft > 0 && m !== 'pause' && m !== 'shrine') dragonLeft = Math.max(0, dragonLeft - dt);
     if (!ready) return;
     if (hushed && m !== undefined && m !== 'grace' && m !== 'summary') endGrace();   // left for the title without a restart
     const p = m === 'pause';

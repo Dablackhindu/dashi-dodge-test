@@ -1,0 +1,199 @@
+{
+ "_note": {
+  "status": "measured: true means taken from the finished mesh; others planned"
+ },
+ "dragon_noodle": {
+  "w": 5.161,
+  "h": 3.643,
+  "d": 23.19,
+  "gap": 0,
+  "nodes": [
+   "head",
+   "whisker_r",
+   "whisker_l",
+   "eyes",
+   "jaw",
+   "link_01",
+   "link_02",
+   "link_03",
+   "link_04",
+   "link_05",
+   "link_06",
+   "link_07",
+   "link_08",
+   "link_09",
+   "link_10",
+   "link_11",
+   "link_12"
+  ],
+  "measured": true
+ },
+ "pick_spring": {
+  "w": 0.774,
+  "h": 1.065,
+  "d": 0.77,
+  "gap": 0,
+  "nodes": [],
+  "measured": true
+ },
+ "pick_twin": {
+  "w": 1.106,
+  "h": 0.885,
+  "d": 0.381,
+  "gap": 0,
+  "nodes": [],
+  "measured": true
+ },
+ "pick_dragon": {
+  "w": 0.795,
+  "h": 0.888,
+  "d": 0.932,
+  "gap": 0,
+  "nodes": [
+   "eyes",
+   "jaw"
+  ],
+  "measured": true
+ },
+ "boar_new": {
+  "w": 1.294,
+  "h": 1.678,
+  "d": 3.009,
+  "gap": 0,
+  "nodes": [
+   "tail",
+   "leg_fr",
+   "leg_fl",
+   "leg_br",
+   "leg_bl",
+   "head",
+   "jaw"
+  ],
+  "measured": true
+ },
+ "hat_straw": {
+  "w": 1.342,
+  "h": 0.442,
+  "d": 1.342,
+  "gap": 0,
+  "nodes": [],
+  "measured": true
+ },
+ "hat_cloth": {
+  "w": 0.94,
+  "h": 0.636,
+  "d": 1.016,
+  "gap": 0,
+  "nodes": [
+   "tail_r",
+   "tail_l"
+  ],
+  "measured": true
+ },
+ "tool_rake": {
+  "w": 0.638,
+  "h": 1.533,
+  "d": 0.165,
+  "gap": 0,
+  "nodes": [],
+  "measured": true
+ },
+ "tool_billhook": {
+  "w": 0.074,
+  "h": 0.675,
+  "d": 0.156,
+  "gap": 0,
+  "nodes": [],
+  "measured": true
+ },
+ "spirit_a": {
+  "w": 1.106,
+  "h": 1.116,
+  "d": 0.705,
+  "gap": 0,
+  "nodes": [
+   "curl",
+   "arm_r",
+   "arm_l",
+   "bowl"
+  ],
+  "measured": true
+ },
+ "spirit_b": {
+  "w": 1.077,
+  "h": 1.073,
+  "d": 0.919,
+  "gap": 0,
+  "nodes": [
+   "steam",
+   "leg_r",
+   "arm_r",
+   "leg_l",
+   "arm_l"
+  ],
+  "measured": true
+ },
+ "headband_a": {
+  "w": 0.354,
+  "h": 0.089,
+  "d": 0.594,
+  "gap": 0,
+  "nodes": [
+   "band",
+   "tail_r",
+   "tail_l"
+  ],
+  "measured": true
+ },
+ "headband_b": {
+  "w": 0.329,
+  "h": 0.089,
+  "d": 0.589,
+  "gap": 0,
+  "nodes": [
+   "band",
+   "tail_r",
+   "tail_l"
+  ],
+  "measured": true
+ },
+ "headband_c": {
+  "w": 0.316,
+  "h": 0.113,
+  "d": 0.599,
+  "gap": 0,
+  "nodes": [
+   "band",
+   "tail_r",
+   "tail_l"
+  ],
+  "measured": true
+ },
+ "mut_barrel_teeth": {
+  "w": 1.223,
+  "h": 1.348,
+  "d": 0.546,
+  "gap": 0,
+  "nodes": [
+   "jaw_top",
+   "jaw_bot",
+   "tongue",
+   "eye_r",
+   "eye_l"
+  ],
+  "measured": true
+ },
+ "mut_cart_legs": {
+  "w": 2.332,
+  "h": 0.99,
+  "d": 2.093,
+  "gap": 0,
+  "nodes": [
+   "leg_fl",
+   "leg_fr",
+   "leg_bl",
+   "leg_br"
+  ],
+  "measured": true
+ }
+}

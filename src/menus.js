@@ -27,11 +27,11 @@ const CSS = `
 #hud .ms{list-style:none;margin:0;padding:0;font-weight:700}#hud .ms li{display:grid;grid-template-columns:1fr auto;gap:2px 16px;text-align:left}#hud .ms i{grid-column:1/3;height:9px;border-radius:5px;background:rgba(43,32,48,.28);overflow:hidden}#hud .ms i::after{content:"";display:block;height:100%;width:var(--p);background:var(--gold)}#hud .ms .done{opacity:.72}
 #hud .meta .ms{font-size:20px;margin-bottom:18px}#hud .meta .ms li{margin-bottom:16px}
 #hud .title .ms,#hud .sum .ms{font-size:15px;margin:12px 0 4px}#hud .title .ms i,#hud .sum .ms i{height:4px}#hud .title .ms{max-width:430px}#hud .title .ms i{background:rgba(253,244,227,.3)}
-#hud .tabs{display:flex;gap:10px;margin:12px 0 0 -10px}#hud .tabs button{pointer-events:auto;width:auto;color:var(--paper);font-size:20px;padding:12px 20px}#hud .tabs button.sel::before{display:none}
+#hud .tabs{display:flex;gap:10px;margin:12px 0 0 -10px}#hud .tabs button{pointer-events:auto;width:auto;color:var(--paper);font-size:20px;padding:12px 20px}#hud .tabs button.sel::before{display:none}#hud .tabs button:hover{color:#ffd95e}
 #hud.calm *{animation-duration:.01s!important}
 @media(orientation:portrait) and (max-width:700px){#hud .meta .card{padding:30px 28px}#hud .meta button{font-size:18px;padding:13px 14px}#hud .title .ms{display:none}#hud .tabs{gap:4px}#hud .tabs button{font-size:17px;padding:13px 14px}}`;
 const num = v => Math.floor(v).toLocaleString('en-GB');
-export function createMenus({ hud, rig, save, missions, shop, sound, music = () => {}, picture }) {
+export function createMenus({ onShop, hud, rig, save, missions, shop, sound, music = () => {}, picture }) {
   const m = metaOf(save), root = hud.el, q = s => root.querySelector(s), make = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
   const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
   const box = make('div', 'screen meta'); box.setAttribute('role', 'dialog'); box.innerHTML = '<div class="card"><h2></h2><div class="purse"></div><ul class="ms"></ul><div class="menu"></div><div class="note" role="status"></div></div>'; root.append(box);
@@ -47,7 +47,6 @@ export function createMenus({ hud, rig, save, missions, shop, sound, music = () 
   const mark = (els, at) => [...els].forEach((e, i) => { e.classList.toggle('sel', i === at); e.setAttribute('aria-current', i === at); });
   const row = (a, c, d = '') => `<span>${d}</span><span>${a}</span><span>${c}</span>`, onOff = v => v ? 'On' : 'Off';
   const build = {
-    shop: () => shop.list().map(k => [row(k.name, k.on ? 'Wearing' : k.owned ? 'Wear' : num(k.price), `<div class="chip" style="background:${k.chip || k.colour}"></div>`), () => { const r = shop.pick(k.id); note = r === 'poor' ? `You need ${num(k.price - shop.coins)} more coins` : r === 'bought' ? `${k.name} is yours` : ''; }]),
     missions: () => [],
     settings: () => [[row('Sound', onOff(sound.on)), () => sound.set(!sound.on)], [row('Music', onOff(m.music)), () => { m.music = !m.music; save.write(); settle(); }],
       [row('Picture', picture.best ? 'Best' : 'Faster'), () => picture.flip()], [row('Less motion', system ? 'On, set by your device' : onOff(m.calm)), () => { m.calm = !m.calm; save.write(); settle(); }]],
@@ -58,10 +57,11 @@ export function createMenus({ hud, rig, save, missions, shop, sound, music = () 
     b('.menu').replaceChildren(...rows.map(([html], i) => button(html, i, sel, j => { if (j !== sel) { move(Math.sign(j - sel), name); sel = j; mark(b('.menu').children, sel); } }, j => { sel = j; press(); }))); b('.menu').lastChild.classList.add('back');
   };
   const press = () => { yes(name); note = ''; rows[sel][1](); if (name) draw(); };
-  function close() { name = ''; box.classList.remove('on'); title(); }
+  function close() { name = ''; tab = 0; box.classList.remove('on'); title(); } // back on Run, so Space runs
   const open = n => { name = n; sel = 0; note = ''; draw(); box.classList.add('on'); };
-  const title = () => { list(onTitle); mark(tabs.children, tab - 1); };
-  tabs.append(...TABS.map(([t, n], i) => button(t, i, -1, j => { if (tab !== j + 1) { move(Math.sign(j + 1 - tab), 'title'); tab = j + 1; title(); } }, j => { tab = j + 1; yes(n); open(n); })));
+  const title = () => { list(onTitle); mark(tabs.children, tab - 1); hud.goFor(tab ? TABS[tab - 1][0].toLowerCase() : ''); };
+  const go = n => { tab = 0; yes(n); if (n === 'shop' && onShop) { title(); onShop(); } else open(n); };
+  tabs.append(...TABS.map(([t, n], i) => button(t, i, -1, () => {}, () => go(n))));
   bus.addEventListener('summary', () => list(onSum)); bus.addEventListener('restart', () => { tab = 0; }); settle(); title();
   return {
     open, close, title, settle, get at() { return name; },
@@ -72,7 +72,7 @@ export function createMenus({ hud, rig, save, missions, shop, sound, music = () 
       if (name) { if (d && rows.length > 1) { move(d, name); sel = (sel + d + rows.length) % rows.length; note = ''; b('.note').textContent = ''; mark(b('.menu').children, sel); b('.sel')?.scrollIntoView({ block: 'nearest' }); } else if (ok) press(); else if (w === 'pause' || w === 'duck') { yes(name); close(); } return true; }
       if (mode !== 'title') return false;
       if (d) { move(d, 'title'); tab = (tab + d + 4) % 4; title(); return true; } // 0 is Run
-      if (ok && tab) { const n = TABS[tab - 1][1]; yes(n); open(n); return true; } return false;
+      if (ok && tab) { go(TABS[tab - 1][1]); return true; } return false;
     },
   };
 }

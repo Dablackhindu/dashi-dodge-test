@@ -14,6 +14,7 @@ const POSE = ['y', 'pitch', 'roll', 'yaw', 'squash', 'aRx', 'aRz', 'fRx', 'aLx',
 const pose = () => { const o = {}; for (const k of POSE) o[k] = 0; return o; };
 
 export function createBossView(scene, loader, world = null) {
+  const mut = { barrels: null, kitchen: null, pot: null }, find = (o, n) => o.getObjectByName(n); let biters = [], legs = [], second = null, grown = 0; // what they grow from the second round on
   const group = new THREE.Group(); group.name = 'boss_view'; scene.add(group);
   const M = {}, P = pose(), W = pose(), rolled = new Float32Array(7).fill(-1);
   let id = null, act = '', actT = 0, phase = 0, clock = 0, lastS = 0, wheel = 0, slosh = 0, next = 6, fresh = true, loading = null;
@@ -23,9 +24,22 @@ export function createBossView(scene, loader, world = null) {
     gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } if (o.name) { n[o.name] = o; rest[o.name] = o.position.clone(); } });
     group.add(root); M[name] = { root, n, rest };
   }
-  const load = () => loading ||= Promise.all(Object.keys(FILES).map(async k => {
+  const load = models => loading ||= Promise.all(Object.keys(FILES).map(async k => {
     try { take(k, await loader.loadAsync(url(FILES[k]))); } catch (e) { console.warn('[boss]', k, e?.message || e); }
+    if (M.pot?.n.rope) M.pot.n.rope.visible = false; // no shrine rope on a boss: shrines are never mocked
   }));
+  const grow = (id, models) => { // the models come from alive/ride.js, once
+    const m = M[id], src = models[{ barrels: 'mut_barrel_teeth', kitchen: 'mut_cart_legs', pot: 'mut_pot_head' }[id]]; if (!m || !src) return; const g = mut[id] = new THREE.Group(); g.visible = false; m.root.add(g);
+    if (id === 'barrels') for (let i = 0; i < 3; i++) { const o = src.clone(); o.position.set((i - 1) * 1.55, 0, 2.1 + (i % 2) * .5); const keg = m.n[NAMES[1]]?.clone(); if (keg) { keg.position.set(0, .64, -.02); keg.rotation.set(0, 0, 0); keg.scale.setScalar(.6 / BARREL); keg.visible = true; o.add(keg); } g.add(o); biters.push({ o, top: find(o, 'jaw_top'), bot: find(o, 'jaw_bot'), tongue: find(o, 'tongue') }); }
+    else if (id === 'kitchen') { g.add(src); legs = ['leg_fl', 'leg_fr', 'leg_bl', 'leg_br'].map(n => find(src, n)); }
+    else { src.position.set(-1.0, 1.85, .12); src.scale.setScalar(.72); src.rotation.order = 'YXZ'; g.add(src); second = { o: src, jaw: find(src, 'jaw'), lid: find(src, 'lid') }; }
+  };
+  const mutate = (id, m, b) => {
+    const on = grown > 0 && !!mut[id]; if (mut[id]) mut[id].visible = on; if (id === 'kitchen') for (const n of ['wheel_L', 'wheel_R']) if (m.n[n]) m.n[n].visible = !on; if (!on) return; const c = clock, bite = act === 'strike' ? 1 : act === 'wind' ? .6 : .3;
+    if (id === 'barrels') for (let i = 0; i < biters.length; i++) { const k = biters[i], u = abs(sin(c * 5.5 + i * 1.1)); k.o.position.y = u * .5 * (.5 + bite); k.o.rotation.set(.12 * sin(c * 5 + i), .25 * sin(c * 2 + i), .1 * sin(c * 7 + i)); const j = (.25 + .5 * bite) * abs(sin(c * 7 + i)); if (k.top) k.top.rotation.x = -j; if (k.bot) k.bot.rotation.x = j * .5; if (k.tongue) k.tongue.rotation.y = .4 * sin(c * 9 + i); }
+    else if (id === 'kitchen') { m.root.position.y += .3 + .08 * abs(sin(c * 11)); mut.kitchen.position.y = -.12; for (let i = 0; i < 4; i++) if (legs[i]) { const u = c * 11 + (i === 0 || i === 3 ? 0 : PI); legs[i].rotation.set(.55 * sin(u), 0, 0); } }
+    else { const k = second; k.o.rotation.set(.1 * sin(c * 6), .1 + .35 * sin(c * 1.7), .55 + .07 * sin(c * 8)); if (k.jaw) k.jaw.rotation.x = .1 + bite * .5 * abs(sin(c * 8)); if (k.lid) k.lid.position.y = 1.67 + .1 * bite * abs(sin(c * 13)); }
+  };
   const rot = (m, name, x, y, z) => { const o = m.n[name]; if (o) o.rotation.set(x, y, z); };
   const move = (m, name, x, y, z) => { const o = m.n[name], r = m.rest[name]; if (o) o.position.set(r.x + x, r.y + y, r.z + z); };
 
@@ -109,8 +123,8 @@ export function createBossView(scene, loader, world = null) {
     if (b.phase !== phase) { phase = b.phase; if (id === 'barrels') refill(); }
     const m = M[id]; if (!m) return; const ds = b.s - lastS; lastS = b.s;
     const y = b.y ?? (world?.heightAt ? world.heightAt(b.s) || 0 : 0); m.root.position.set(b.x || 0, y, -b.s); m.root.visible = true;
-    if (id === 'pot') pot(m, b, dt); else if (id === 'kitchen') kitchen(m, b, dt, ds); else { barrels(m, b, dt, struck); unshrink(); }
+    if (id === 'pot') pot(m, b, dt); else if (id === 'kitchen') kitchen(m, b, dt, ds); else { barrels(m, b, dt, struck); unshrink(); } grown = state.loop || 0; mutate(id, m, b);
     fresh = false;
   }
-  return { group, load, update, reset, get ready() { return Object.keys(M); } };
+  return { group, load, update, reset, grow(models) { for (const k in mut) if (!mut[k]) grow(k, models); }, show(v) { for (const k in mut) if (mut[k]) mut[k].visible = v; }, get ready() { return Object.keys(M); } };
 }

@@ -25,6 +25,29 @@ export function sourcedKind(gltf, who) {
   for (const n in MAP[who]) { const m = MAP[who][n]; if (Array.isArray(m)) clips[n] = { name: n, src: m[0], from: m[1], to: Math.min(m[2], by[m[0]].duration), len: m[3], loop: !!m[4] }; }
   return { who, sourced: true, rig: { height: MAP[who].height }, clips, anims: by, scene: gltf.scene };
 }
+// The boar: a chunky carved body in loose parts (assets/stage3/boar_new.glb), moved by hand here. Same calls as Sourced. He faces +z.
+export class Boar {
+  constructor(kind) {
+    this.kind = kind; this.object = new THREE.Group(); this.object.rotation.order = 'YXZ'; const b = this.body = kind.model.clone(); b.scale.setScalar(.78); this.object.add(b); this.p = {}; for (const n of ['body', 'head', 'jaw', 'tail', 'leg_fl', 'leg_fr', 'leg_bl', 'leg_br']) this.p[n] = b.getObjectByName(n);
+    this.clip = null; this.t = 0; this.yaw = this.want = this.tilt = 0; this.target = new THREE.Vector3(); this.fresh = true; this.r = 0; this.w = 0; this.c = Math.random() * 9;
+  }
+  has(n) { return !!this.kind.clips[n]; }
+  play(n, fade, at = 0) { const c = this.kind.clips[n] || this.kind.clips.idle; if (c === this.clip) return; this.clip = c; this.t = at; this.fresh = false; }
+  update(dt, own = true) {
+    if (!this.clip) return; if (own) this.t += dt; this.c += dt; const n = this.clip.name, e = 1 - Math.exp(-dt * 12), P = this.p; this.r += ((n === 'run' ? 1 : 0) - this.r) * e; this.w += ((n === 'wind' || n === 'spot' ? 1 : 0) - this.w) * e;
+    const g = this.c * 19, r = this.r, w = this.w, paw = Math.sin(this.c * 13), S = Math.sin; this.body.position.y = r * Math.abs(S(g / 2)) * .16; this.body.rotation.x = r * S(g / 2) * .09 - w * .05; this.body.position.z = -w * .22 * Math.min(1, this.t * 2);
+    P.leg_fl.rotation.x = r * S(g) * .95 + w * (.35 + .5 * paw); P.leg_fr.rotation.x = r * S(g + .5) * .95; P.leg_bl.rotation.x = r * S(g + 2.9) * .95 - w * .2; P.leg_br.rotation.x = r * S(g + 3.4) * .95 - w * .2;
+    if (P.head) P.head.rotation.set(w * .42 + r * (.2 + .08 * S(g)) + (1 - r) * .05 * S(this.c * 2), (1 - r - w) * .3 * S(this.c * .9), w * .06 * S(this.c * 30)); if (P.jaw) P.jaw.rotation.x = .1 + w * .25 + r * .16; if (P.tail) P.tail.rotation.set(-r * .7, .5 * S(this.c * 12), 0);
+    let d = (this.want - this.yaw) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; this.yaw += d * (1 - Math.exp(-9 * dt)); this.object.rotation.set(-this.tilt, this.yaw, 0);
+  }
+  place(x, y, z) { this.object.position.set(x, y, z); }
+}
+export const boarKind = gltf => { gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } }); const clips = {}; for (const n of ['idle', 'spot', 'wind', 'run', 'react']) clips[n] = { name: n, len: 1, loop: n === 'idle' || n === 'run' }; return { who: 'boar', sourced: true, rig: { height: 1.1 }, clips, model: gltf.scene }; };
+// Straw hat and rake for the gardener, headcloth and billhook for the cutter; the bought hood and axe go.
+export function dress(kind, hat, tool, who) {
+  const drop = [], head = kind.scene.getObjectByName('head'), hand = kind.scene.getObjectByName('handslotr') || kind.scene.getObjectByName('handslot.r'); kind.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) drop.push(o); }); for (const o of drop) o.visible = false;
+  for (const [m, at, y, k] of [[hat, head, who === 'cutter' ? .5 : .74, 1.12], [tool, hand, 0, 1]]) if (m && at) { const s = m.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); s.position.y = y; s.scale.setScalar(k); at.add(s); }
+}
 export class Sourced {
   constructor(kind) {
     this.kind = kind; this.object = new THREE.Group(); this.body = clone(kind.scene); this.object.add(this.body); this.mix = new THREE.AnimationMixer(this.body); this.act = {}; this.names = Object.keys(kind.anims); this.w = {}; this.at = {};

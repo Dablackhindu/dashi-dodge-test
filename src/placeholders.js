@@ -24,12 +24,13 @@ export function placeholderChef() {
 }
 
 // Plain boxes for the decks: one draw call for the tops, one for the posts
-const TINT = { plat_scaffold: 0xb98a55, plat_plank: 0xa87848, plat_crates: 0x9a6a3a, plat_terrace: 0x8d8b86, plat_roof: 0x3f5670, plat_stall: 0xb5503c, plat_bridge: 0xc09a62, plat_lift: 0xd8a640, plat_crumble: 0xd0b48a, plat_awning: 0x2f7f8a, plat_drum: 0xc23b2c, plat_cedar: 0x6b4a30, plat_canopy: 0x5f8a4a, plat_bamboo: 0x9db35a, plat_ledge: 0x6f7470, plat_bucket: 0xa8763f, plat_lily: 0x4f9a55 };
-export function standDecks(scene) {
+const TINT = { plat_scaffold: 0xb98a55, plat_plank: 0xa87848, plat_crates: 0x9a6a3a, plat_terrace: 0x8d8b86, plat_roof: 0x3f5670, plat_stall: 0xb5503c, plat_bridge: 0xc09a62, plat_lift: 0xd8a640, plat_crumble: 0xd0b48a, plat_awning: 0x2f7f8a, plat_drum: 0xc23b2c, plat_cedar: 0x6b4a30, plat_canopy: 0x5f8a4a, plat_bamboo: 0x9db35a, plat_ledge: 0x6f7470, plat_bucket: 0xa8763f, plat_lily: 0x4f9a55, plat_ramp: 0xc09a62, plat_high: 0x3f5670, plat_high_lift: 0xd8a640, plat_high_ramp: 0xb5503c };
+// only = a Set of kinds to draw (the ones the World agent has no model for yet); left out, it draws every deck
+export function standDecks(scene, only = null) {
   const N = 48, top = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), fresh(0xffffff), N), leg = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), fresh(0x5a4634), N * 2), m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), z = new THREE.Vector3(), c = new THREE.Color(), X = new THREE.Vector3(1, 0, 0);
   for (const o of [top, leg]) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; o.count = 0; scene.add(o); } top.setColorAt(0, c);
   return { update(st, h) { const P = st.platforms; let n = 0, l = 0; for (let i = 0; i < P.length; i++) {
-    const d = P[i], ride = d.ride, a = ride ? d.ds : d.s, len = ride ? d.len / 4 : d.len, mid = a + len / 2, base = h ? h(mid) : 0, y0 = topAt(d, a), y1 = ride ? y0 : topAt(d, a + len), y = (y0 + y1) / 2 - d.dip - d.fall * d.fall * 12 + base, wide = d.tier ? 2 : 1.4; q.setFromAxisAngle(X, Math.atan2(y1 - y0, len)); m.compose(p.set(depthAt(d, mid), y - 0.08, -mid), q, z.set(wide, 0.16, Math.hypot(len, y1 - y0) - 0.06)); top.setMatrixAt(n, m); top.setColorAt(n++, c.set(TINT[d.kind] || 0x888888)); if (d.fall > 1) continue;
+    const d = P[i]; if (only && !only.has(d.kind) || n >= N || d.shut) continue; const ride = d.ride, a = ride ? d.ds : d.s, len = ride ? d.plate || d.len / 4 : d.len, mid = a + len / 2, base = h ? h(mid) : 0, y0 = topAt(d, a), y1 = ride ? y0 : topAt(d, a + len), y = (y0 + y1) / 2 - d.dip - d.fall * d.fall * 12 + base, wide = d.back && d.hw > 3 ? 9 : d.back ? 2.6 : d.tier ? 2 : 1.4; q.setFromAxisAngle(X, Math.atan2(y1 - y0, len)); m.compose(p.set(depthAt(d, mid), y - 0.08, -mid), q, z.set(wide, 0.16, Math.hypot(len, y1 - y0) - 0.06)); top.setMatrixAt(n, m); top.setColorAt(n++, c.set(TINT[d.kind] || 0x888888)); if (d.fall > 1) continue;
     q.identity(); for (const e of [0.12, 0.88]) { const s = a + len * e, t = Math.max(0.05, topAt(d, s) - 0.16); m.compose(p.set(depthAt(d, s) - wide / 2 + 0.12, base + t / 2, -s), q, z.set(0.14, t, 0.14)); leg.setMatrixAt(l++, m); } }
     top.count = n; leg.count = l; top.instanceMatrix.needsUpdate = leg.instanceMatrix.needsUpdate = true; top.instanceColor.needsUpdate = true; } };
 }

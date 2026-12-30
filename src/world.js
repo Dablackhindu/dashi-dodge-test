@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildSets } from './alive/bossets.js';
+import { buildJourney, lanternAt } from './alive/journeyset.js';
+import { LOOK } from './alive/shared.js';
 
 const TILE = 24, TAU = Math.PI * 2, DROP = 4.5, CLIMB = 2;      // the ravine lies 4.5 m lower; its far end steps up 2 m
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
@@ -12,7 +14,7 @@ const url = n => new URL(`../assets/world/${n}`, import.meta.url).href;
 const TILES = ['tile_steps_a', 'tile_steps_b', 'tile_steps_c', 'tile_ravine_a', 'tile_ravine_b'];
 const SCENERY = [...TILES, 'torii_a', 'lantern_stone', 'tree_blossom', 'tree_maple', 'bank_l', 'bank_r', 'wall_stone', 'rocks_moss', 'bamboo_clump'];
 const LOW = ['crate_fish', 'barrel_roll', 'basket_bamboo', 'pan_hot', 'board_knives', 'beam_noren', 'pole_bamboo', 'cart_noodle', 'lantern_fallen'];
-const THINGS = [...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'puddle_soy_old', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small', 'barrel_sake', 'splat_fruit', 'splat_fruit_old', 'fruit_persimmon', 'fruit_snowball', 'prop_ladder', 'prop_branch',
+const THINGS = ['../stage3/pick_spring', '../stage3/pick_twin', '../stage3/pick_dragon', ...LOW, ...LOW.map(k => k + '_old'), 'puddle_soy', 'puddle_soy_old', 'coin_dashi', 'pick_magnet', 'pick_shield', 'pick_dash', 'pick_slow', 'pick_multi', 'pick_fortune', 'pick_purge', 'lucky_cat', 'torii_gate_age', 'torii_gate_boss', 'shrine_small', 'barrel_sake', 'splat_fruit', 'splat_fruit_old', 'fruit_persimmon', 'fruit_snowball', 'prop_ladder', 'prop_branch',
   'sourced/steam_vent', 'sourced/bunting', 'sourced/fish_rack', 'sourced/maki_belt', 'sourced/bowls_topple', 'sourced/branch_fallen', 'sourced/teapot_pour', 'sourced/leaf_heap', 'sourced/snow_slump', 'sourced/umbrella_roll', 'sourced/cane_high', 'sourced/cane_low', 'sourced/splat_cucumber', 'sourced/stone_sink',
   ...['food_nigiri', 'food_maki', 'food_tempura', 'food_tuna', 'food_wasabi', 'token_sake', 'food_blossom', 'barrel_giant', 'drop_ladle', 'drop_steam', 'drop_noodles', 'pot_lid', 'pot_slam'].map(k => 'sourced/' + k)];
 const isRavine = k => k.charCodeAt(5) === 114;                    // tile_r...
@@ -127,6 +129,7 @@ class Kind {                                                      // one kind of
     d.set(src, o); for (let i = 0; i < k; i++, o += 16) { d[o + 14] -= dz; d[o + 13] = d[o + 13] * sy + dy; const g = (left !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.a && d[o + 14] > HOLE.b || left2 !== 1 && d[o + 12] < -5.6 && d[o + 14] < HOLE.c && d[o + 14] > HOLE.d) ? sc * Math.min(left, left2) : sc; if (g !== 1) for (let j = 0; j < 11; j++) d[o + j] *= g; }
     this.n += k;
   }
+  slope(x, y, s, dx, dy, L) { const o = this.n * 16, d = this.a.array; if (this.n >= this.cap) return; this.one(x, y, s); d[o + 8] = -dx / L; d[o + 9] = -dy / L; } // the same piece leaning: over its length L it moves dx across and dy up; its posts stay upright
   one(x, y, s, sc = 1, sy = sc, flip = 1) {                            // one upright piece, placed this frame (platforms)
     if (this.n >= this.cap) return; const d = this.a.array, o = this.n++ * 16; d.fill(0, o, o + 16); d[o] = sc * flip; d[o + 5] = sy; d[o + 10] = sc * flip; d[o + 12] = x; d[o + 13] = y; d[o + 14] = -s; d[o + 15] = 1; this.h = (this.h * 31 + x * 3.7 + y * 911.7 + s * 7.13 + sy * 17.7 + flip) % 1e9;
   }
@@ -229,7 +232,7 @@ export async function buildWorld(scene, q = 'high') {
   const plat = {}, platList = []; { const [pc, pr] = await platforms; if (pc) src.platforms_corridor = pc; if (pr) src.platforms_ravine = pr;
     for (const f of ['platforms_corridor', 'platforms_ravine']) { const names = new Set(); src[f]?.scene.traverse(m => { if (/^plat_/.test(m.name)) names.add(m.name.replace(/_(edge|light)(_\d+)?$/, '')); }); for (const n of names) { const k = new Kind(group, n, parts(f, m => m === n || m === n + '_edge' || m === n + '_light'), n === 'plat_crumble' ? 90 : 48, true); plat[n] = k; platList.push(k); } } }
   const put = (k, x, y, s, sc, sy, flip) => plat[k]?.one(x, y, s, sc, sy, flip), hasPlat = !!(plat.plat_scaffold && plat.plat_bamboo);
-  const LEN = { plat_scaffold: 4, plat_plank: 4, plat_crates: 2, plat_terrace: 4, plat_roof: 8, plat_stall: 6, plat_bridge: 8, plat_lift: 2.4, plat_crumble: 4, plat_awning: 3, plat_drum: 1.6, plat_canopy: 8, plat_bamboo: 4, plat_ledge: 5, plat_bucket: 1.6, plat_lily: 2.2 };
+  const LEN = { plat_ramp: 4, plat_scaffold: 4, plat_plank: 4, plat_crates: 2, plat_terrace: 4, plat_roof: 8, plat_stall: 6, plat_bridge: 8, plat_lift: 2.4, plat_crumble: 4, plat_awning: 3, plat_drum: 1.6, /* longer now: two laid over each other */ plat_canopy: 8, plat_bamboo: 4, plat_ledge: 5, plat_bucket: 1.6, plat_lily: 2.2 };
   const BUCKET = [[-1.05, .3], [.25, 3.6]]; // its two ropes, and the two frames of its hoist
   { // the pole the bucket runs along, tied under the arms of both frames, and the block each rope hangs from
     const wood = [.17, .10, .05], cord = [.55, .38, .17], iron = [.05, .045, .04], stuff = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 }), { fall: 0 });
@@ -243,7 +246,7 @@ export async function buildWorld(scene, q = 'high') {
   const spans = P => {
     for (let i = 0; i < platList.length; i++) platList[i].n = platList[i].h = 0;
     if (P) for (let q = 0; q < P.length; q++) {
-      const p = P[q], L = LEN[p.kind]; if (p.kind === 'plat_cedar') { const K = PART.cedar; if (K.obj && K.at !== p.s && !(part.on && part.id === 'cedar')) partAt(K, p.s, K.len); continue; } if (!L) continue; const n = Math.max(1, Math.round(p.len / L)), g = levelOf(Math.floor((p.s + .1) / TILE)), y = g + p.y, x = p.x, t = p.t ?? -1, two = p.y > 2.6, R = ((p.seed * 7919) % 97) / 97;
+      const p = P[q], L = LEN[p.kind]; if (p.kind === 'plat_high' || p.kind === 'plat_high_ramp' || p.kind === 'plat_high_lift') { jr.span(p, put); continue; } if (p.kind === 'plat_cedar') { const K = PART.cedar; if (K.obj && K.at !== p.s && !(part.on && part.id === 'cedar')) partAt(K, p.s, K.len); continue; } if (!L) continue; const n = Math.max(1, Math.round(p.len / L)), g = levelOf(Math.floor((p.s + .1) / TILE)), y = g + p.y, x = p.x, t = p.t ?? -1, two = p.y > 2.6, R = ((p.seed * 7919) % 97) / 97;
       for (let k = 0; k < n; k++) {
         const s = p.s + k * L; switch (p.kind) {
           case 'plat_scaffold': put('plat_scaffold', x, y, s); put('plat_scaffold_leg', x, y, s); if (two) put('plat_scaffold_leg', x, y - 1.8, s); break;
@@ -256,8 +259,9 @@ export async function buildWorld(scene, q = 'high') {
             if (!k) put('plat_plank_leg', x, y - .06, s - .08); if (k === n - 1) put('plat_plank_leg', x, y - .06, s + 4.08); if (two) { if (!k) put('plat_plank_leg', x, y - 1.86, s - .08); if (k === n - 1) put('plat_plank_leg', x, y - 1.86, s + 4.08); } break; }
           case 'plat_lift': put('plat_lift_frame', x, g, s); if (!k) { const d = p.ds || s, h = y + (p.up || 0); put('plat_lift', x, h, d); put('plat_lift_rope', x, h + 2.86, d, 1, Math.max(.05, g + 7 - h - 2.86)); } break; // one deck, carried along with him
           case 'plat_bucket': if (!k) { const d = p.ds || s, h = y + (p.up || 0) - .05; put('plat_bucket', x, h + .05, d); for (const e of BUCKET) { put('plat_lift_rope', x, h, d + e[0], 1, g + 7 - h); put('plat_hoist_block', x, g + 6.97, d + e[0]); put('plat_lift_frame', x, g, s + e[1]); } put('plat_hoist_pole', x, g + 6.97, s); } break; // hangs on two ropes that run along a pole, held by two frames behind it
+          case 'plat_ramp': { const dx = (p.x1 - p.x) / n, dy = (p.y1 - p.y) / n, X = p.x + dx * k, Y = y + dy * k; plat.plat_plank?.slope(X, Y, s, dx, dy, p.len / n); if (Y - g > .5) { put('plat_plank_leg', X, Y, s + .1); if (Y - g > 2.1) put('plat_plank_leg', X, Y - 1.8, s + .1); } put('plat_post', X - 1.13, Y, s + .3); if (k === n - 1) put('plat_post', p.x1 - 1.13, g + p.y1 + .05, p.s + p.len - .3); break; } // planks that lean down to the path, a post at every joint
           case 'plat_lily': put('plat_lily', x, y - (p.dip && p.y > .2 ? p.dip : 0), s); break;
-          case 'plat_awning': case 'plat_drum': { const b = t >= 0 && t < .9 ? Math.exp(-t * 5) * Math.cos(t * 26) : 0; put(p.kind, x, y - (p.kind === 'plat_drum' ? .04 : .14) * b, s); break; }
+          case 'plat_awning': case 'plat_drum': { const b = t >= 0 && t < .9 ? Math.exp(-t * 5) * Math.cos(t * 26) : 0; put(p.kind, x, y - (p.kind === 'plat_drum' ? .04 : .14) * b, n > 1 ? p.s + k * (p.len - L) / (n - 1) : s); break; }
           default: put(p.kind, x, y, s);
         }
       }
@@ -271,23 +275,24 @@ export async function buildWorld(scene, q = 'high') {
   const sun = new THREE.DirectionalLight(0xffffff, 4); sun.castShadow = true; sun.shadow.mapSize.setScalar(q === 'low' ? 1024 : 4096); Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 24, bottom: -12, near: 1, far: 90 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.5; scene.add(sun, sun.target);
   const relight = skyLight(renderer, scene, light), ownFog = scene.fog ? null : (scene.fog = new THREE.Fog(0xffd0a0, 20, 150)), ownBack = scene.background ? null : (scene.background = new THREE.Color());
   scene.userData.light = light;                                   // for the sky: sun direction and colours at this moment
-  let day = -9, lit = -9, seasonK = 0, moodWas = 0, moodLit = 0, sets = null;
+  let day = -9, lit = -9, seasonK = 0, moodWas = 0, moodLit = 0, sets = null, jr = null, lookWas = 0, lookLit = 0, lookSet = null, coldWas = 0, pulseWas = 0;
   const bright = () => { const n = U.uSnow.value; sun.intensity = light.si * (1 - .62 * n); scene.environmentIntensity = light.env * (1 - .42 * n * ss(.5, 1.2, light.hor.g + light.zen.g)); }; // snow throws back a lot of light
   const setTime = k => {
-    k = ((k % 4) + 4) % 4; const mood = sets?.mood, mk = mood?.k || 0; if (k === day && mk === moodWas) return; day = k; moodWas = mk; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
-    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); if (mk > 0) { const w = mood.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], mk); else light[n] = lerp(light[n], w[n], mk); } light.dir.normalize(); light.glow.normalize();
+    k = ((k % 4) + 4) % 4; const mood = sets?.mood, mk = mood?.k || 0; const lk = LOOK.set ? LOOK.k : 0; if (k === day && mk === moodWas && lk === lookWas && LOOK.set === lookSet) return; day = k; moodWas = mk; const newLook = LOOK.set !== lookSet; lookWas = lk; lookSet = LOOK.set; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
+    for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); if (lk > 0) { const w = LOOK.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], lk); else light[n] = lerp(light[n], w[n], lk); } if (mk > 0) { const w = mood.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], mk); else light[n] = lerp(light[n], w[n], mk); } light.dir.normalize(); light.glow.normalize();
     sun.color.copy(light.sun); bright(); U.uSunDir.value.copy(light.dir); U.uSunCol.value.copy(light.sun).multiplyScalar(light.si * .20); U.uLamp.value = light.lamp;
     if (ownFog && scene.fog === ownFog) { ownFog.color.copy(light.fog); ownFog.near = light.near; ownFog.far = light.far; } if (ownBack && scene.background === ownBack) ownBack.copy(light.fog);
     for (const g of glows) g.emissiveIntensity = g.userData.base * light.lamp * .5;
-    if (Math.abs(k - lit) > .06 || (k % 1 === 0 && k !== lit) || Math.abs(mk - moodLit) > .16 || (mk !== moodLit && (mk === 0 || mk === mood.set.k))) { lit = k; moodLit = mk; relight(); }
+    if (Math.abs(k - lit) > .06 || (k % 1 === 0 && k !== lit) || Math.abs(mk - moodLit) > .16 || (mk !== moodLit && (mk === 0 || mk === mood.set.k)) || newLook && Math.abs(lk - lookLit) > .01 || Math.abs(lk - lookLit) > .12 || (lk !== lookLit && (lk === 0 || lk === LOOK.set.k))) { lit = k; moodLit = mk; lookLit = lk; relight(); }
   };
   const TINT = [[1.02, 1, .92], [.80, 1.02, .82], [1.35, .92, .55], [.8, .9, 1]], setSeason = k => {
-    k = clamp(k, 0, 3); seasonK = k; const i = Math.min(2, Math.floor(k)), t = k - i; U.uSeason.value = k; U.uPetal.value = 1 - ss(.1, .9, k); U.uLeaf.value = ss(1.2, 1.95, k) * (1 - ss(2.3, 2.9, k)); U.uSnow.value = ss(2.2, 3, k); for (let c = 0; c < 3; c++) U.uTint.value['rgb'[c]] = lerp(TINT[i][c], TINT[i + 1][c], t); U.uShade.value = 1 - .55 * ss(2.3, 3, k); bright();
+    k = clamp(k, 0, 3); seasonK = k; const i = Math.min(2, Math.floor(k)), t = k - i; U.uSeason.value = k; U.uPetal.value = 1 - ss(.1, .9, k); U.uLeaf.value = ss(1.2, 1.95, k) * (1 - ss(2.3, 2.9, k)); U.uSnow.value = Math.max(ss(2.2, 3, k), .5 * coldWas); for (let c = 0; c < 3; c++) U.uTint.value['rgb'[c]] = lerp(TINT[i][c], TINT[i + 1][c], t); U.uShade.value = 1 - .55 * ss(2.3, 3, k); bright();
   };
   setTime(0); setSeason(0);
 
   // ---- the three boss gauntlets: their own scenery, crowd, vapour and light (alive/bossets.js) ----
   sets = buildSets({ src, kinds, add: kind, dress, glows, bankY, Layout, Kind, group, light, U, FAR, SMALL, levelOf: i => levelOf(i) }); kindList.push(...sets.mine);
+  jr = buildJourney({ kinds, sets, dress, bankY, Layout, Kind, group, U, levelOf: i => levelOf(i), cur: () => cur });
 
   // ---- heights: each tile has a level; the whole world rides up or down past the chef when the path drops or climbs ----
   const RING = 32, lvIdx = new Int32Array(RING).fill(-1), lvY = new Float32Array(RING), lvRav = new Uint8Array(RING), order = [];
@@ -306,17 +311,19 @@ export async function buildWorld(scene, q = 'high') {
     order.length = 0; for (let n = 0; n < tiles.length; n++) if (tiles[n].index >= 0) order.push(tiles[n]); order.sort(byIndex);
     for (let n = 0; n < order.length; n++) { const t = order[n], i = t.index, k = i % RING, r = isRavine(t.kind) ? 1 : 0; const p = (i - 1 + RING) % RING; let y = lvIdx[k] === i && lvRav[k] === r ? lvY[k] : null; if (y === null || (n && lvIdx[p] === i - 1)) { if (lvIdx[p] === i - 1 && i > 0 && n) y = lvY[p] + (r === lvRav[p] ? 0 : r ? -DROP : CLIMB); else if (y === null) y = 0; } lvIdx[k] = i; lvY[k] = y; lvRav[k] = r; }
   };
+  const laid = (L, i, y) => { const d = i * TILE - drawn.s; for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n]; if (SMALL[k] && d > SMALL[k]) continue; kinds[d > 44 && FAR[k] || k]?.add(a, i * TILE, y, 1, 1); } }; // signs laid over a tile
   const rebuild = st => {
     for (let n = 0; n < kindList.length; n++) kindList[n].n = kindList[n].h = 0; drawn.s = st.s;
     for (let n = 0; n < order.length; n++) {
       const t = order[n], i = t.index, r = isRavine(t.kind), y = levelOf(i), h = Math.imul(i + 3, 0x9E3779B1) >>> 8; if ((i + 1) * TILE < st.s - 12 - 30 * (st.view?.k || 0)) continue;
+      if (jr.market) { drawn('tile_steps_b', jr.marketAt(i), i, cur, 1, 0); continue; } // the night market behind the stall
       const side = t.view === 'side', o = side ? n && order[n - 1].view !== 'side' ? 0 : n + 1 < order.length && order[n + 1].view !== 'side' ? 2 : 1 : 0, boss = r ? null : sets.of(t);
-      const cl = boss ? boss : side ? corridorSide[o][i % 4] : t.feature === 'shrine_small' ? shrineTile : corridor[(i * 3 + (h % 2)) % NV], rl = side ? ravineSide[o][i % 3] : ravine[h % 5];
+      const cl = boss ? boss : !side && !r && jr.roadAt(t) ? jr.street(i) : side ? corridorSide[o][i % 4] : t.feature === 'shrine_small' ? shrineTile : corridor[(i * 3 + (h % 2)) % NV], rl = side ? ravineSide[o][i % 3] : ravine[h % 5];
       if (r && ev.on && i >= ev.i) {                               // this tile is changing
         const p = ev.t - ev.hit - (i - ev.i) * .16, sink = clamp(p / 1.15, 0, 1), old = y + DROP - 16 * sink * sink;
         if (sink < 1) drawn(ev.kinds[i % RING] || 'tile_steps_a', cl, i, old, 1 - sink * .85, 1e-6 + sink); if (p > -.1) drawn(t.kind, rl, i, y - 1.5 * (1 - ss(0, .7, p)), ss(.1, 1.2, p), 0); continue;
       }
-      drawn(t.kind, r ? rl : cl, i, y, 1, 0);
+      drawn(t.kind, r ? rl : cl, i, y, 1, 0); if (!r && !boss) { const L = jr.omenAt(t); if (L) laid(L, i, y); }
       if (!r && n && isRavine(order[n - 1].kind)) for (const [k, a] of exitWall.e) kinds[k]?.add(a, i * TILE, y, 1, 1);
     }
     sets.warmKinds(); for (let n = 0; n < kindList.length; n++) kindList[n].done();
@@ -395,10 +402,12 @@ export async function buildWorld(scene, q = 'high') {
   const snap = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3(), fwd = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const update = (dt, st) => {
     U.uTime.value = st.time ?? (U.uTime.value + dt); const T = st.tiles; let dirty = !ready;
-    if (T) for (let n = 0; n < T.length; n++) { const rv = isRavine(T[n].kind), r = (rv ? 1 : 0) + (T[n].view === 'side' ? 2 : 0); if (sig[n] !== T[n].index || sigR[n] !== r) { if (sig[n] > T[n].index + 3) { lvIdx.fill(-1); cur = from = to = 0; rideT = 9; ev.on = false; partsOff(); sets.clear(); U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; } sig[n] = T[n].index; sigR[n] = r; dirty = true; } if (!rv && T[n].index >= 0) ev.kinds[T[n].index % RING] = T[n].kind; }
+    if (T) for (let n = 0; n < T.length; n++) { const rv = isRavine(T[n].kind), r = (rv ? 1 : 0) + (T[n].view === 'side' ? 2 : 0); if (sig[n] !== T[n].index || sigR[n] !== r) { if (sig[n] > T[n].index + 3) { lvIdx.fill(-1); cur = from = to = 0; rideT = 9; ev.on = false; partsOff(); sets.clear(); jr.clear(); U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; } sig[n] = T[n].index; sigR[n] = r; dirty = true; } if (!rv && T[n].index >= 0) ev.kinds[T[n].index % RING] = T[n].kind; }
     if (ev.on && !st.event && ev.s > st.s && st.s > .3) { ev.on = false; U.uBare.value.z = 0; if (ev.obj) ev.obj.visible = false; dirty = true; } // only the loading screen's warm-up: a real run has no event yet
     if (dirty && T) { levels(T); ready = true; const l = levelOf(Math.max(0, Math.floor((st.s + 1) / TILE))); if (rideT > 5 && !ev.on && st.s < 1) cur = from = to = l; }
-    if (sets.follow(dt, st) || sets.warming) dirty = true; if (sets.mood.k !== moodWas) setTime(day);
+    if (jr.begin(dt, st)) dirty = true; if (sets.follow(dt, st) || sets.warming) dirty = true; if (sets.mood.k !== moodWas || (LOOK.set ? LOOK.k : 0) !== lookWas || LOOK.set !== lookSet) setTime(day);
+    if (Math.abs(jr.chill - coldWas) > .01 || (!jr.chill && coldWas)) { coldWas = jr.chill; U.uSnow.value = Math.max(ss(2.2, 3, seasonK), .5 * coldWas); bright(); }
+    if (jr.pulse > .005 || pulseWas > 0) { pulseWas = jr.pulse > .005 ? jr.pulse : 0; for (let n = 0; n < glows.length; n++) glows[n].emissiveIntensity = glows[n].userData.base * light.lamp * .5 * (1 + pulseWas); } // every lamp along the path swells when a milestone is lit
     // ride the drop and the climb
     const l = levelOf(Math.max(0, Math.floor((st.s + .82) / TILE))); if (l !== to && !(ev.on && ev.i * TILE > st.s + 1)) { from = cur; to = l; rideT = 0; }
     if (rideT < 5) { rideT += dt; const k = clamp(rideT / 1.05, 0, 1), was = cur; cur = to < from ? lerp(from, to, k * k * (1.6 - .6 * k)) : lerp(from, to, ss(0, .75, k)); if (k >= 1) { cur = to; rideT = 9; } }
@@ -407,10 +416,10 @@ export async function buildWorld(scene, q = 'high') {
     if (ev.on && ev.t === 0 && ev.s - .8 - st.s > Math.max(28, 2.75 * (st.speed || 8))) dirty = true; // hold the fall until it is close enough to see, but leave time for the path to settle
     else if (ev.on) { ev.t += dt; U.uShow.value = 1; if (ev.obj) { if (ev.obj.visible && ev.t - dt < ev.len + .1) { ev.mix.update(dt); ev.pose(); } if (st.s > ev.s + 40) ev.obj.visible = false; } dirty = dirty || ev.t < ev.hit + 3.2; if (ev.t > ev.hit + 3.2 && st.s > ev.s + 60) { ev.on = false; U.uBare.value.z = 0; } }
     partTick(dt, st); if (part.on) { const K = PART[part.id]; dust.tick(part.t - K.hit, part.s, K.obj.position.y); } else dust.tick(ev.on ? ev.t - ev.hit : -1);
-    if (Math.abs(st.s - lodAt) > 8) { lodAt = st.s; dirty = true; } if (dirty && T) rebuild(st); sets.crowdTick(dt, st, order); if (hasPlat) spans(st.platforms);
+    if (Math.abs(st.s - lodAt) > 8) { lodAt = st.s; dirty = true; } if (dirty && T) rebuild(st); sets.crowdTick(dt, st, order); if (hasPlat) spans(st.platforms); jr.end();
     for (let n = 0; n < live.length; n++) { const o = live[n], u = o.userData, z = o.position.z; u.inner.position.y = u.x0 + heightAt(-z); if (u.spin && u.lz === u.lz) u.spin.rotation.x += (z - u.lz) * 1.9; u.lz = z; if (u.mix && -z - st.s < 60) u.mix.update(dt); }
     // the sun follows the chef in whole shadow-map steps, so shadows never shimmer
     const step = 36 / sun.shadow.mapSize.x; fwd.copy(light.dir).negate(); right.crossVectors(fwd, Y).normalize(); upv.crossVectors(right, fwd); snap.set(0, 0, -st.s - 6); const a = Math.round(snap.dot(right) / step) * step, b = Math.round(snap.dot(upv) / step) * step, c = snap.dot(fwd); snap.set(0, 0, 0).addScaledVector(right, a).addScaledVector(upv, b).addScaledVector(fwd, c); sun.target.position.copy(snap); sun.position.copy(snap).addScaledVector(light.dir, 45);
   };
-  return { platforms: hasPlat, group, update, spawn, release, setSeason, setTime, playEvent, playPart, clearParts: partsOff, bossSet: (id, from, to) => id ? sets.dress(id, from, to) : (sets.clear(), true), get bossAt() { return sets.at; }, partHit: { cedar: PART.cedar.hit, wheel: PART.wheel.hit }, get part() { return part; }, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; }, uniforms: U };
+  return { platforms: hasPlat, group, update, spawn, release, setSeason, setTime, playEvent, playPart, clearParts: partsOff, bossSet: (id, from, to) => id ? sets.dress(id, from, to) : (sets.clear(), true), get bossAt() { return sets.at; }, leg: (from, to, boss) => jr.setLeg(from, to, boss), lanternAt, stall: on => jr.setMarket(on), stallView: { chef: [3.1, 0, 0], eye: [1.1, 1.75, 4.6], look: [2.3, 1.75, -5], width: 74 }, journey: jr, partHit: { cedar: PART.cedar.hit, wheel: PART.wheel.hit }, get part() { return part; }, heightAt, light, sun, get eventTime() { return ev.on ? ev.t : -1; }, get kinds() { return kinds; }, uniforms: U };
 }

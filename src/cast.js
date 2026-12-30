@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { bakeAll } from './cast_clips.js';
-import { MAP, Sourced, sourcedKind } from './cast_sourced.js';
+import { MAP, Sourced, Boar, boarKind, dress, sourcedKind } from './cast_sourced.js';
 // file -> how many may be on screen at once. Add a name when its file is in assets/cast (or assets/boss).
 export const READY = { tanuki: 5, crow: 3, macaque: 2, porter: 2, gardener: 2, cutter: 2, boar: 2, kappa: 2, koi: 2 };
 const url = f => new URL('../assets/' + f, import.meta.url).href, clamp = THREE.MathUtils.clamp, damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), D2R = Math.PI / 180;
@@ -53,7 +53,7 @@ export class Actor {
 const WALKS = { porter: 1, boar: 1, crow: 1, koi: 1 };
 export async function buildCast(scene, q, world) {
   const kinds = {}, pool = {}, who = new Set(), group = new THREE.Group(); group.name = 'cast'; scene.add(group);
-  await Promise.all(Object.keys(READY).map(async n => { try { const g = await new GLTFLoader().loadAsync(url((n === 'pot' ? 'boss/' : MAP[n] ? 'cast/sourced/' : 'cast/') + n + '.glb')); kinds[n] = MAP[n] ? sourcedKind(g, n) : makeKind(g, n); pool[n] = []; for (let i = 0; i < READY[n]; i++) { const a = MAP[n] ? new Sourced(kinds[n]) : new Actor(kinds[n]); a.object.visible = false; a.free = true; group.add(a.object); pool[n].push(a); } who.add(n); } catch (e) { console.warn('[cast]', n, e.message); } }));
+  await Promise.all(Object.keys(READY).map(async n => { try { const g = await new GLTFLoader().loadAsync(url((n === 'boar' ? 'stage3/boar_new' : (n === 'pot' ? 'boss/' : MAP[n] ? 'cast/sourced/' : 'cast/') + n) + '.glb')); const more = f => new GLTFLoader().loadAsync(url('stage3/' + f + '.glb')).catch(() => null); if (n === 'gardener') dress(g, ...await Promise.all([more('hat_straw'), more('tool_rake')]), n); if (n === 'cutter') dress(g, ...await Promise.all([more('hat_cloth'), more('tool_billhook')]), n); kinds[n] = n === 'boar' ? boarKind(g) : MAP[n] ? sourcedKind(g, n) : makeKind(g, n); pool[n] = []; for (let i = 0; i < READY[n]; i++) { const a = n === 'boar' ? new Boar(kinds[n]) : MAP[n] ? new Sourced(kinds[n]) : new Actor(kinds[n]); a.object.visible = false; a.free = true; group.add(a.object); pool[n].push(a); } who.add(n); } catch (e) { console.warn('[cast]', n, e.message); } }));
   const live = [], chef = new THREE.Vector3();
   const take = n => { const l = pool[n]; if (!l) return null; for (const a of l) if (a.free) { a.free = false; a.fresh = true; a.clip = null; a.object.visible = true; a.prop = null; a.px = NaN; return a; } return null; };
   const give = a => { a.free = true; a.object.visible = false; a.entry = null; if (a.prop) { world?.release?.(a.prop); a.prop = null; } };

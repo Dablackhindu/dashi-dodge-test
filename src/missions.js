@@ -1,6 +1,5 @@
-// Coins kept between runs, three missions at a time, and the full bento bonus. All of it sits in save.data.meta, so an old save simply starts with an empty purse.
+// Coins kept between runs, three missions at a time, All of it sits in save.data.meta, so an old save simply starts with an empty purse.
 import { bus as theBus } from './bus.js';
-export const BENTO = ['nigiri', 'maki', 'tempura', 'tuna'], BENTO_PAYS = 50;
 // on: bus event. need: how many. run: must happen in one run. food: only offered once food is in the game.
 export const MISSIONS = [
   { id: 'coins60', text: 'Pick up 60 coins in one run', on: 'coin', need: 60, run: 1, pays: 40 },
@@ -9,7 +8,7 @@ export const MISSIONS = [
   { id: 'power3', text: 'Pick up three powers', on: 'power', need: 3, pays: 40 },
   { id: 'jump60', text: 'Jump 60 times', on: 'jump', need: 60, pays: 40 },
   { id: 'streak1', text: 'Five close calls in a row', on: 'streak', need: 1, pays: 100 },
-  { id: 'bento1', text: 'Fill a bento', on: 'bento', need: 1, pays: 80, food: 1 },
+  { id: 'bento1', text: 'Cook a dish at a shrine', on: 'dishCooked', need: 1, pays: 80, food: 1 },
   { id: 'coins300', text: 'Pick up 300 coins', on: 'coin', need: 300, pays: 80 },
   { id: 'gaunt1', text: 'Clear a gauntlet untouched', on: 'gauntletClear', need: 1, pays: 120 },
   { id: 'slide40', text: 'Slide 40 times', on: 'slide', need: 40, pays: 40 },
@@ -28,7 +27,7 @@ export function metaOf(save) {
   return m;
 }
 export function createMissions(save, { bus = theBus, food = false } = {}) {
-  const m = metaOf(save); let running = false, box = new Set();
+  const m = metaOf(save); let running = false;
   const say = (type, d, more) => bus.dispatchEvent(new CustomEvent(type, { detail: { x: d.x || 0, y: d.y || 0, s: d.s || 0, ...more } }));
   // done ones make room for the next in the list; a run-long count starts again
   const deal = () => {
@@ -39,13 +38,12 @@ export function createMissions(save, { bus = theBus, food = false } = {}) {
     if (!running) return;
     for (const a of m.missions) { const k = BY[a.id]; if (k.on !== on || a.done) continue; a.n = Math.min(k.need, set ? Math.max(a.n, Math.floor(n)) : a.n + n); if (a.n >= k.need) { a.done = true; m.coins += k.pays; save.write(); say('mission', d, { id: k.id, text: k.text, pays: k.pays }); } }
   };
-  for (const on of new Set(MISSIONS.map(k => k.on))) if (on !== 'far' && on !== 'bento') bus.addEventListener(on, e => { const d = e.detail || {}; count(on, on === 'coin' && d.n > 0 ? d.n : 1, d); });
+  for (const on of new Set(MISSIONS.map(k => k.on))) if (on !== 'far') bus.addEventListener(on, e => { const d = e.detail || {}; count(on, on === 'coin' && d.n >= 0 ? d.n : 1, d); });
   for (const on of ['step', 'jump', 'land', 'coin', 'grace']) bus.addEventListener(on, e => { const d = e.detail || {}; if (d.s > 0) count('far', d.s, d, true); });
-  bus.addEventListener('food', e => { const d = e.detail || {}, k = String(d.kind || '').replace(/^food_/, ''); if (!running || !BENTO.includes(k)) return; box.add(k); if (box.size < BENTO.length) return; box = new Set(); m.coins += BENTO_PAYS; save.write(); say('bento', d, { n: BENTO_PAYS }); count('bento', 1, d); });
-  bus.addEventListener('restart', () => { deal(); box = new Set(); running = true; save.write(); });
+  bus.addEventListener('restart', () => { deal(); running = true; save.write(); });
   deal(); save.write();
   return {
-    get coins() { return m.coins; }, get box() { return [...box]; },
+    get coins() { return m.coins; },
     // Call once when the run is over: what he carried goes in the purse. A second call for the same run pays nothing.
     bank(coins) { if (!running) return 0; running = false; const n = whole(coins); m.coins += n; save.write(); return n; },
     // Left for the title half way: counting stops, nothing is banked.

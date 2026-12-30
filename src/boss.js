@@ -37,15 +37,19 @@ const ENTER = 0.8, STRIKE = 0.6, HURT = 1, FINISH = 2.5, BOW = 2, HIT = 0.5, X0 
 const ease = (a, b, k) => a + (b - a) * k;
 const front = r => r.s - r.hd - 0.2;
 
-export function bossRows(g, seed, s0) { // the whole fight, worked out at its first step
-  const B = BOSSES[g], s1 = s0 + GAUNTLETS[g].len * TILE, w = worstSpeed(s1), r = new Rng().seed(seed, g, 0xB055B055), a = s0 + 2 + (WARN.lead + ENTER) * w, b = s1 - (FINISH + 0.2) * w, rows = [];
-  for (let s = a; s <= b;) { const phase = Math.min(2, Math.floor(3 * (s - a) / (b - a + 0.01))); rows.push({ s, phase, hd: 0, things: [], safe: 0, state: 0 }); s += B.gap[phase] * w; }
+// From the second time round each fight borrows from the next boss and the rows come quicker. Never under 1.08 s apart, so every warning keeps its time.
+const EXTRA = [['drop_noodles', 'pot_lid'], ['barrel_sake', 'pot_lid'], ['drop_steam', 'drop_ladle']], quick = loop => loop ? Math.max(0.8, 0.96 - 0.08 * loop) : 1;
+const mutate = (B, g, loop) => loop ? B.kinds.map((K, k) => [...K, ...EXTRA[g].slice(0, loop > 1 || k ? 2 : 1)]) : B.kinds;
+export const bossGap = (g, loop) => Math.max(1.08, BOSSES[g].gap[2] * quick(loop));
+export function bossRows(g, seed, s0, loop = 0) { // the whole fight, worked out at its first step
+  const B = BOSSES[g], KS = mutate(B, g, loop), q = quick(loop), s1 = s0 + GAUNTLETS[g].len * TILE, w = worstSpeed(s1), r = new Rng().seed(seed, g + 3 * loop, 0xB055B055), a = s0 + 2 + (WARN.lead + ENTER) * w, b = s1 - (FINISH + 0.2) * w, rows = [];
+  for (let s = a; s <= b;) { const phase = Math.min(2, Math.floor(3 * (s - a) / (b - a + 0.01))); rows.push({ s, phase, hd: 0, things: [], safe: 0, state: 0 }); s += Math.max(1.08, B.gap[phase] * q) * w; }
   const last = rows[rows.length - 1], k = rows.length > 1 ? (b - a) / (last.s - a) : 1; let safe = 0;
   rows.forEach((o, i) => {
-    o.s = a + (o.s - a) * k; const L = B.kinds[o.phase], pick = () => L[r.int(L.length)], put = (kind, lane) => { o.things.push({ kind, lane, s: o.s }); o.hd = Math.max(o.hd, KINDS[kind].hd); };
+    o.s = a + (o.s - a) * k; const L = KS[o.phase], pick = () => L[r.int(L.length)], put = (kind, lane) => { o.things.push({ kind, lane, s: o.s }); o.hd = Math.max(o.hd, KINDS[kind].hd); };
     if (o === last && B.last) { put(B.last, 0); o.safe = safe; return; }
     const was = safe; safe = was ? 0 : r.next() < 0.5 ? -1 : 1; o.safe = safe; put(pick(), was); // aimed at where he should be: one lane over is always enough
-    if (o.phase && r.next() < 0.7 || o.phase > 1) for (let l = -1; l < 2; l++) if (l !== was && l !== safe) put(pick(), l);
+    if ((o.phase || loop) && r.next() < 0.7 || o.phase > 1) for (let l = -1; l < 2; l++) if (l !== was && l !== safe) put(pick(), l);
     if (o.phase > 1 && r.next() < 0.4) { const easy = L.filter(n => KINDS[n].type === LOW || KINDS[n].type === HIGH); put(easy[r.int(easy.length)], safe); } // all three lanes, but this one can be jumped or slid
   });
   return { rows, a, b, s1 };
@@ -54,9 +58,9 @@ export function bossRows(g, seed, s0) { // the whole fight, worked out at its fi
 export class Boss {
   constructor({ add, wipe, on }) { this.add = add; this.wipe = wipe; this.on = on; this.stop(); }
   stop() { this.state = null; this.part = null; this.warn = []; this.rows = []; this.row = null; this.ended = false; }
-  start(g, seed, s0) {
-    this.stop(); this.g = g; this.B = BOSSES[g]; Object.assign(this, bossRows(g, seed, s0)); this.s0 = s0; this.next = 0;
-    this.state = { id: this.B.id, phase: 0, k: 0, t: 0, act: 'enter', actT: 0, lane: 0, s: s0 + this.B.ahead + 25, x: X0[g], lean: 0, done: false }; this.on('bossStart', { id: this.B.id });
+  start(g, seed, s0, loop = 0) {
+    this.stop(); this.g = g; this.B = BOSSES[g]; Object.assign(this, bossRows(g, seed, s0, loop)); this.s0 = s0; this.next = 0;
+    this.state = { id: this.B.id, phase: 0, k: 0, t: 0, act: 'enter', actT: 0, lane: 0, s: s0 + this.B.ahead + 25, x: X0[g], lean: 0, done: false, loop }; this.on('bossStart', { id: this.B.id, loop });
   }
   act(a) { this.state.act = a; this.state.actT = 0; }
   toPhase(p) { const S = this.state; while (S.phase < p) this.on('bossPhase', { id: S.id, phase: ++S.phase }); }

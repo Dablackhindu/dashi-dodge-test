@@ -17,15 +17,15 @@ const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s
 const picks = new Map();                                            // the colour a small palette picture holds at a point
 function pick(map, u, v, out) { let p = picks.get(map); if (!p) { const i = map.image, c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); p = { w: i.width, h: i.height, d: g.getImageData(0, 0, i.width, i.height).data }; picks.set(map, p); } const f = t => t - Math.floor(t), x = Math.min(p.w - 1, f(u) * p.w | 0), y = Math.min(p.h - 1, (map.flipY ? 1 - f(v) : f(v)) * p.h | 0), o = (y * p.w + x) * 4; return out.setRGB(p.d[o] / 255, p.d[o + 1] / 255, p.d[o + 2] / 255, THREE.SRGBColorSpace); }
 // many shapes in one: list of [geometry, colour or null, matrix, palette picture]; with a colour each point is painted, without one the picture's places are kept
-function fuse(list) {
+export function fuse(list) {
   const P = [], N = [], K = [], T = [], I = [], v = new THREE.Vector3(), nm = new THREE.Matrix3(), c = new THREE.Color(), paint = !!(list[0][1]);
   for (const [g, col, m, map] of list) { const b = P.length / 3, p = g.attributes.position, n = g.attributes.normal, t = g.attributes.uv; if (m) nm.getNormalMatrix(m);
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (m) v.applyMatrix4(m); P.push(v.x, v.y, v.z); v.fromBufferAttribute(n, i); if (m) v.applyMatrix3(nm).normalize(); N.push(v.x, v.y, v.z); if (paint) { map ? pick(map, t.getX(i), t.getY(i), c) : c.copy(col); if (c.r + c.g + c.b > 2.2) c.multiplyScalar(.72); K.push(c.r, c.g, c.b); } else T.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0); }
     if (g.index) for (let i = 0; i < g.index.count; i++) I.push(b + g.index.getX(i)); else for (let i = 0; i < p.count; i++) I.push(b + i); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); paint ? g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)) : g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g;
 }
-const lathe = (pts, n = 28) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), n), at = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(s, s, s));
-const cyl = (r, h, n = 10, r2 = r) => new THREE.CylinderGeometry(r2, r, h, n);
+export const lathe = (pts, n = 28) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), n), at = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(s, s, s));
+export const cyl = (r, h, n = 10, r2 = r) => new THREE.CylinderGeometry(r2, r, h, n);
 
 export function buildSets({ src, kinds, add, dress, glows, bankY, Layout, Kind, group, light, U, FAR, SMALL, levelOf }) {
   // ---- pieces ----
@@ -38,7 +38,7 @@ export function buildSets({ src, kinds, add, dress, glows, bankY, Layout, Kind, 
     if (how === 'flat') return all.length ? [{ geometry: fuse(all), material: plain }] : []; return [...by].map(([m, l]) => ({ geometry: fuse(l), material: how === 'keep' || /_glow/.test(m.name) ? m : dress(m.clone(), { fall: .5 }) }));
   }, whole = () => true, only = n => m => m === n, lit = n => m => m === n || m === n + '_light';
   const pc = 'platforms_corridor';
-  own('set_house', pull(pc, lit('plat_roof'), 'keep'), 50, false); own('set_deck', pull(pc, only('plat_scaffold'), 'keep'), 60, true); own('set_deck_leg', pull(pc, only('plat_scaffold_leg'), 'keep'), 60, false);
+  own('set_house', pull(pc, lit('plat_roof'), 'keep'), 110, false); own('set_deck', pull(pc, only('plat_scaffold'), 'keep'), 60, true); own('set_deck_leg', pull(pc, only('plat_scaffold_leg'), 'keep'), 60, false);
   own('set_stall', pull(pc, only('plat_stall'), 'keep'), 40, true); own('set_awning', pull(pc, only('plat_awning'), 'keep'), 60, true); own('set_shelf', pull(pc, only('plat_plank'), 'keep'), 60, true); own('set_shelf_leg', pull(pc, only('plat_plank_leg'), 'keep'), 120, false);
   own('set_barrel', pull('barrel_sake', whole), 110, true); own('set_basket', pull('basket_bamboo', whole), 40, false); own('set_crate', pull('crate_fish', whole), 40, false); own('set_noren', pull('beam_noren', whole), 30, false);
   own('set_flags', pull('sourced/bunting', whole, 'flat'), 60, false); own('set_bowls', pull('sourced/bowls_topple', whole, 'flat'), 60, false); own('set_fish', pull('sourced/fish_rack', whole, 'flat'), 40, false); own('set_umbrella', pull('sourced/umbrella_roll', whole, 'flat'), 40, false);
@@ -104,7 +104,7 @@ export function buildSets({ src, kinds, add, dress, glows, bankY, Layout, Kind, 
   const crowd = ['pan_hot_old', 'basket_bamboo_old', 'board_knives_old'].map((n, i) => { const p = pull(n, whole); return p.length ? new Kind(group, 'crowd_' + i, p, 40, false) : null; }), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), P = new THREE.Vector3(), S = new THREE.Vector3(); let jolt = 0, was = '';
   const crowdTick = (dt, st, order) => {
     for (const c of crowd) if (c) c.n = c.h = 0; const b = st.boss, act = b ? b.act : ''; if (act !== was) { if (act === 'strike' || act === 'hurt' || act === 'finish') jolt = 1; was = act; } jolt *= Math.exp(-dt * 1.6); let any = warm > 0;
-    if (at0.id === 'pot') for (let n = 0; n < order.length; n++) { const i = order[n].index, L = of(order[n]); if (!L?.crowd || i * TILE > st.s + 58 || (i + 1) * TILE < st.s - 6) continue; any = true; const lv = levelOf(i);
+    if (at0.id === 'pot' || warm > 0) for (let n = 0; n < order.length; n++) { const i = order[n].index, L = of(order[n]); if (!L?.crowd || i * TILE > st.s + 58 || (i + 1) * TILE < st.s - 6) continue; any = true; const lv = levelOf(i);
       for (const c of L.crowd) { const K = crowd[c.k]; if (!K || K.n >= K.cap) continue; const s = i * TILE + c.s, look = b && act === 'wind', tx = (look ? b.x : st.x) - c.x, tz = s - (look ? b.s : st.s), want = Math.atan2(tx, tz); let d = want - c.yaw; d -= Math.round(d / TAU) * TAU; c.yaw += d * (1 - Math.exp(-dt * 7));
         const t = clock * (5.5 + c.r * 3) + c.r * 40, hop = Math.abs(Math.sin(t)) * (.03 + .42 * jolt) * (act === 'bow' ? 2 : 1), sway = Math.sin(t * .5) * (.05 + .12 * jolt); P.set(c.x, lv + c.y + hop, -s); E.set(act === 'bow' ? .45 : 0, c.yaw, sway); M.compose(P, Q.setFromEuler(E), S.setScalar(c.sc)); M.toArray(K.a.array, K.n++ * 16); K.h = K.h + 1.37 + t; } }
     if (warm > 0) for (const c of crowd) if (c && !c.n) hide(c); if (any || crowdOn) for (const c of crowd) c?.done(); crowdOn = any;
@@ -123,11 +123,13 @@ export function buildSets({ src, kinds, add, dress, glows, bankY, Layout, Kind, 
   })();
 
   // ---- which tiles are dressed, and how far the light has turned ----
-  const at0 = { id: '', from: 0, to: -1 }; let warm = 8, seen = '', live = false, dirty = true;
+  const at0 = { id: '', from: 0, to: -1 }; let warm = 9, seen = '', live = false, dirty = true;
   const hide = K => { const d = K.a.array, o = K.n++ * 16; d.fill(0, o, o + 16); d[o] = d[o + 5] = d[o + 10] = .01; d[o + 13] = -80; d[o + 15] = 1; K.h = -1; };
-  const of = t => at0.id && t.index >= at0.from && t.index <= at0.to && t.view !== 'side' && t.feature !== 'shrine_small' ? lay[at0.id][(t.index * 7 + 1) % NV] : null;
+  // while the loading screen is up, all three settings stand in view in turn: the graphics card builds a picture only when it is really drawn (the stall at 251 m)
+  const IDS = Object.keys(BUILD), early = { id: '', from: 0, to: -1 };
+  const of = t => warm > 0 ? lay[IDS[warm % 3]][(t.index + warm + 40) % NV] : at0.id && t.index >= at0.from && t.index <= at0.to && t.view !== 'side' && t.feature !== 'shrine_small' ? lay[at0.id][(t.index * 7 + 1) % NV] : null;
   return {
-    mood: MOOD, of, mine, get at() { return at0; }, get warming() { return warm > 0; },
+    mood: MOOD, of, mine, plain, pull, lay: (id, i) => lay[id][(i * 7 + 1 + NV * 99) % NV], omen(id, from, to) { early.id = id; early.from = from; early.to = to; }, get at() { return at0; }, get warming() { return warm > 0; },
     // dress tiles from..to for this boss. Call it a little early (when the first of them is laid) and the setting is seen coming; without that call it is dressed when the boss starts.
     dress(id, from = RANGE[id]?.[0], to = from + (RANGE[id]?.[1] - RANGE[id]?.[0])) { if (!SET[id]) return false; if (at0.id === id && at0.from === from && at0.to === to) return true; at0.id = id; at0.from = from; at0.to = to; dirty = true; return true; },
     clear() { at0.id = ''; at0.to = -1; seen = ''; dirty = true; MOOD.k = 0; MOOD.id = ''; live = false; },
@@ -135,9 +137,9 @@ export function buildSets({ src, kinds, add, dress, glows, bankY, Layout, Kind, 
     follow(dt, st) {                                                // returns true when the tiles must be laid again
       clock += dt; if (warm > 0 && --warm === 0) dirty = true; const b = st.boss, i = Math.floor(st.s / TILE);
       if (b && SET[b.id]) { if (seen !== b.id && (at0.id !== b.id || i < at0.from - 1 || i > at0.to)) { const r = RANGE[b.id], on = i >= r[0] - 1 && i < r[1]; this.dress(b.id, on ? r[0] : i, on ? r[1] : i + r[1] - r[0]); } seen = b.id; live = true; if (MOOD.id !== b.id) { MOOD.id = b.id; MOOD.k = Math.min(MOOD.k, .001); MOOD.set = SET[b.id]; } } else { live = false; seen = ''; }
-      const S = MOOD.set, want = live ? S.k : 0; if (S) { MOOD.k += Math.sign(want - MOOD.k) * Math.min(Math.abs(want - MOOD.k), dt * S.k / 2.4); vap.u.uZ.value = st.s; }
+      const S = MOOD.set, want = live ? S.k : 0; if (S) { MOOD.k += Math.sign(want - MOOD.k) * Math.min(Math.abs(want - MOOD.k), dt * S.k / 2.4); } vap.u.uZ.value = st.s;
       if (at0.id && !live && MOOD.k === 0 && i > at0.to + 2) this.clear();
-      const V = at0.id && SET[at0.id].vap; vap.m.visible = warm > 0 || !!V && st.s > at0.from * TILE - 60 && st.s < at0.to * TILE + 30; if (V) { const u = vap.u; u.uFrom.value = at0.from * TILE; u.uTo.value = (at0.to + 1) * TILE; u.uShape.value.set(V.x, V.wide, V.rise, V.size); u.uSlow.value = V.slow; u.uA.value = V.a * (1 + .25 * (b?.phase || 0)); u.uCol.value.copy(light.fog).lerp(V.tint, .55).multiplyScalar(at0.id === 'pot' ? .5 : .95); }
+      const pre = early.id && at0.id !== early.id && !b && early.id !== 'barrels', vid = pre && st.s > early.from * TILE - 60 ? early.id : at0.id, a0 = vid === early.id ? Math.min(early.from, vid === at0.id ? at0.from : early.from) : at0.from, a1 = vid === at0.id ? at0.to : early.to, V = vid && SET[vid].vap; vap.m.visible = warm > 0 || !!V && st.s > a0 * TILE - 60 && st.s < a1 * TILE + 30; if (V) { const u = vap.u; u.uFrom.value = a0 * TILE; u.uTo.value = (a1 + 1) * TILE; if (vid === 'kitchen' && vid !== at0.id) u.uShape.value.set(5, 2.6, 3.2, 1.5); else u.uShape.value.set(V.x, V.wide, V.rise, V.size); u.uSlow.value = V.slow; u.uA.value = (vid === 'kitchen' && vid !== at0.id ? .85 : V.a) * (1 + .25 * (b?.phase || 0)); u.uCol.value.copy(light.fog).lerp(V.tint, .55).multiplyScalar(vid === 'pot' ? .5 : .95); }
       const d = dirty; dirty = false; return d;
     },
     crowdTick,

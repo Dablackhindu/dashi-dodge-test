@@ -1,4 +1,5 @@
-// Best scores, skills learned for good, and settings, kept in this browser only.
+// Best scores, coins, upgrades and settings, kept in this browser only.
+import { convertOld } from './upgrades.js';
 const KEY = 'dashi-dodge-1';
 const blank = () => ({ best: 0, bestDist: 0, runs: 0, learned: {}, permanent: [], quality: 'high', picked: false, muted: false, hints: {} });
 // First visit only: which picture suits this machine? 'low' for Macs, phones, tablets and chips built into the processor, 'high' for a real graphics card.
@@ -19,12 +20,11 @@ export function createSave(store = globalThis.localStorage) {
   if (!Array.isArray(d.permanent)) d.permanent = [];
   if (!d.learned || typeof d.learned !== 'object') d.learned = {};
   const write = () => { try { store.setItem(KEY, JSON.stringify(d)); } catch { /* private window */ } };
-  return {
-    data: d, write,
+  const save = {
+    converted: 0, data: d, write,
     set(k, v) { d[k] = v; write(); },
-    // Learning the same skill enough times makes it permanent. Returns true the moment that happens.
-    learn(id, need) { d.learned[id] = (d.learned[id] || 0) + 1; const now = need > 0 && d.learned[id] >= need && !d.permanent.includes(id); if (now) d.permanent.push(id); write(); return now; },
     // Best values only ever go up. Returns the score to beat before this run.
-    endRun(score, dist) { const was = d.best; d.runs++; d.best = Math.max(d.best, Math.floor(score)); d.bestDist = Math.max(d.bestDist, Math.floor(dist)); write(); return was; },
+    endRun(score, dist, from = 0) { const was = d.best; dist -= from; /* from = sim.s0, a gate's head start */ d.runs++; d.best = Math.max(d.best, Math.floor(score)); d.bestDist = Math.max(d.bestDist, Math.floor(dist)); write(); return was; },
   };
+  save.converted = convertOld(save); return save; // skills learned for good in older versions become coins, once
 }
