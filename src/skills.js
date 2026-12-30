@@ -20,19 +20,20 @@ export const STYLES = {
   wind: { name: 'Wind', price: '30% less loot on the ground', special: 'Sky walk', does: 'Landing from a high road clears the path' },
 };
 export const SKILLS = { // v: the number at levels 1, 2, 3
-  swift: { style: 'blade', name: 'Swift cut', v: [5, 4, 3], does: v => `${v} close calls: cut what is next, next hit costs less` },
-  drop: { style: 'blade', name: 'Drop strike', v: [36, 30, 24], does: v => `Slam down to smash. Rests ${v} seconds` },
-  counter: { style: 'blade', name: 'Counter', v: [6, 8, 10], does: v => `After a hit, smash things for ${v} seconds` },
-  bowl: { style: 'broth', name: 'Warm bowl', v: [26, 21, 16], does: v => `${v} seconds with no hit: ${WARM} years younger` },
-  steam: { style: 'broth', name: 'Steam guard', v: [5, 4, 3], does: v => `Slide under ${v} things to earn a shield` },
-  lunch: { style: 'broth', name: 'Packed lunch', v: [70, 60, 50], does: v => `Food takes a hit for you. Rests ${v} seconds` },
-  reach: { style: 'wind', name: 'Long reach', v: [6, 9, 12], does: v => `In the air, coins within ${v} metres come and pay double` },
-  cloud: { style: 'wind', name: 'Cloud steps', v: [3, 4, 5], does: v => `Climb up: nothing hurts for ${v} seconds` },
-  tail: { style: 'wind', name: 'Tail wind', v: [8, 12, 16], does: v => `Late lane change: a close call and ${v} coins` },
+  swift: { style: 'blade', name: 'Swift cut', v: [4, 3, 2], does: v => `${v} close calls: cut what is next, next hit costs less` },
+  drop: { style: 'blade', name: 'Drop strike', v: [24, 20, 16], does: v => `Slam down to smash. Rests ${v} seconds` },
+  counter: { style: 'blade', name: 'Counter', v: [6, 8, 10], does: v => `Now and after a hit: smash ${v} seconds, 150 points each` },
+  bowl: { style: 'broth', name: 'Warm bowl', v: [17, 14, 11], does: v => `${v} seconds with no hit: ${WARM} years younger` },
+  steam: { style: 'broth', name: 'Steam guard', v: [4, 3, 2], does: v => `A shield now, and one for every ${v} things you slide under` },
+  lunch: { style: 'broth', name: 'Packed lunch', v: [45, 40, 35], does: v => `One food now. Food takes a hit for you. Rests ${v} seconds` },
+  reach: { style: 'wind', name: 'Long reach', v: [9, 13, 18], does: v => `In the air, coins within ${v} metres come and pay double` },
+  cloud: { style: 'wind', name: 'Cloud steps', v: [4.5, 6, 7.5], does: v => `Now, and when you climb: nothing hurts for ${v} seconds` },
+  tail: { style: 'wind', name: 'Tail wind', v: [12, 18, 24], does: v => `Late lane change: a close call and ${v} coins` },
 };
 export const IDS = Object.keys(SKILLS), SLOTS = 3, TOP = 3, KEEP = 0.7, GIFT = 0.04, LATE = 0.4, EXTRA = 3; // EXTRA: years more a hit costs with Blade. 2 let Blade run further than Broth; 3 keeps distance for Broth, and CUT gives Blade the score and the Pathbreakers instead
  // LATE: seconds before the thing he stepped away from
-export const CUT = { score: 100, bell: 0.3 }; // Blade: what every smash pays, times the score rate of his age, and how much of the bell it fills
+export const FIRST = 6; // seconds to the first Warm bowl after he takes it
+export const CUT = { score: 100, bell: 0.3, counter: 50 }; // Blade: what every smash pays, times the score rate of his age, how much of the bell it fills, and what Counter adds to the pay. (Longer Counter seconds, 9, 12, 15, let Blade run as far as Broth)
 export const lineOf = (id, level = 1) => SKILLS[id].does(SKILLS[id].v[level - 1]);
 export class Skills {
   constructor() { this.dice = new Dice(); this.slots = ['', '', '']; this.lv = {}; this.offers = ['', '']; this.reset(1); }
@@ -56,6 +57,11 @@ export class Skills {
     let k = this.slots.indexOf(''); if (k < 0) { if (!(slot >= 0 && slot < SLOTS)) return 'full'; k = slot; this.lv[this.slots[k]] = 0; }
     this.slots[k] = id; this.lv[id] = 1; return 'new';
   }
+  // Taken or raised at a shrine: its first use is ready at once, so he feels it before the next bend. True = show it (counter, cloud); 'food' = a piece on the plate, 'shield' = a shield
+  ready(id) {
+    const v = this.value(id); if (id === 'swift') this.calls = v - 1; else if (id === 'steam') { this.slides = 0; return 'shield'; } else if (id === 'drop') this.dropRest = 0; else if (id === 'bowl') this.calm = Math.max(this.calm, v - FIRST);
+    else if (id === 'lunch') { this.lunchRest = 0; return 'food'; } else if (id === 'counter') { this.counter = v; return true; } else if (id === 'cloud') { this.safe = v; return true; } return false;
+  }
   step(dt) {
     if (this.dropRest > 0) this.dropRest -= dt; if (this.lunchRest > 0) this.lunchRest -= dt; if (this.counter > 0) this.counter -= dt; if (this.safe > 0) this.safe -= dt;
     if (this.lv.bowl && (this.calm += dt) >= this.value('bowl')) { this.calm = 0; return 'years'; } return '';
@@ -78,5 +84,6 @@ export class Skills {
   lateMove(lead) { return lead >= 0 && lead <= LATE ? this.value('tail') : 0; }
   // prices. Whole coins only: the part of a coin is carried on to the next
   coin(n, high = false, air = false) { let k = air && this.lv.reach ? 2 : 1; if (this.count('broth')) k *= KEEP; if (!high && this.count('wind')) k *= KEEP; if (k === 1 || k === 2) return n * k; this.carry += n * k; const g = Math.floor(this.carry + 1e-9); this.carry -= g; return g; }
+  keep(n, high = false) { let k = 1; if (this.count('broth')) k *= KEEP; if (!high && this.count('wind')) k *= KEEP; if (k === 1) return n; this.carry += n * k; const g = Math.floor(this.carry + 1e-9); this.carry -= g; return g; } // stage 4: only the prices, the bonuses are added in bets.js
   keepsPick(high = false) { return high || !this.count('wind') || this.dice.next() < KEEP; }
 }

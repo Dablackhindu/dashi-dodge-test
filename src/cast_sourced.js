@@ -46,7 +46,7 @@ export const boarKind = gltf => { gltf.scene.traverse(o => { if (o.isMesh) { o.c
 // Straw hat and rake for the gardener, headcloth and billhook for the cutter; the bought hood and axe go.
 export function dress(kind, hat, tool, who) {
   const drop = [], head = kind.scene.getObjectByName('head'), hand = kind.scene.getObjectByName('handslotr') || kind.scene.getObjectByName('handslot.r'); kind.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) drop.push(o); }); for (const o of drop) o.visible = false;
-  for (const [m, at, y, k] of [[hat, head, who === 'cutter' ? .5 : .74, 1.12], [tool, hand, 0, 1]]) if (m && at) { const s = m.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); s.position.y = y; s.scale.setScalar(k); at.add(s); }
+  for (const [m, at, y, k] of [[hat, head, who === 'cutter' ? .56 : .74, who === 'cutter' ? 1.34 : 1.12], [tool, hand, 0, 1]]) if (m && at) { const s = m.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); s.position.y = y; s.scale.setScalar(k); at.add(s); }
 }
 export class Sourced {
   constructor(kind) {

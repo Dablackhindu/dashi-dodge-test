@@ -5,6 +5,6 @@
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#f3cdb9;touch-action:none;overscroll-behavior:none}canvas{display:block;position:fixed;inset:0}</style>
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head><body><script type="module">
-import { main } from './src/game.js';
-main().catch(e => { console.error(e); const p = document.querySelector('#hud .go'); if (p) p.textContent = 'The game could not start: ' + e.message; });
+import { main } from './src/game.js'; import { rescue } from './src/smooth.js';
+main().catch(e => { const say = rescue(e), p = document.querySelector('#hud .go'); if (p) p.textContent = say; });
 </script></body></html>

@@ -28,7 +28,7 @@ const AIR = { leap: { t: 1.25, h: 3.4 }, jump: { t: .7, h: 2.5 } };
 const WOB = [{ t: .5, bank: 13, w: .55 }, { t: .85, bank: 22, w: .8 }, { t: 1.3, bank: 34, w: 1 }];
 const STAGES = ['young', 'adult', 'old'];
 
-// The maps are 4096. src/lite.js halves them for the faster picture by wrapping loadAsync, so keep loading through loadAsync.
+// The maps are 4096. Weaker machines get the half-size copies in assets_light/ (src/steady.js picks them).
 export async function loadChef() {
   const tl = new THREE.TextureLoader(), tex = (f, srgb) => tl.loadAsync(url(f)).then(t => { t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
   const [g, nm, seams, ...maps] = await Promise.all([new GLTFLoader().loadAsync(url('chef.glb')), tex('chef_normal.webp'), tex('chef_seams.webp'), ...STAGES.flatMap(s => [tex(`chef_${s}.webp`, true), tex(`chef_${s}_orm.webp`)])]);
@@ -197,7 +197,7 @@ export async function loadChef() {
     const gw = (1 - w1), gr = w1 * (1 - w2), gs = w1 * w2 * (1 - w3), gd = w1 * w2 * w3, M = meta;
     const pace = gw * M.Walk.pace + gr * M.Run.pace + gs * M.Sprint.pace + gd * M.Dash.pace, cyc = gw * M.Walk.dur + (1 - gw) * M.Run.dur;
     const rate = speed / Math.max(.1, pace) / cyc; phase = (phase + Math.min(rate, 2.9) * dt) % 1; object.userData.slip = Math.max(0, rate - 2.9) * pace * cyc;
-    { const f = Math.floor((phase - M.Dash.left + 1.03) % 1 * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && mie.k < .5 && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; emit('step', step); } } }   // a sound for every real footfall
+    { const f = Math.floor((phase - M.Dash.left + 1.03) % 1 * 2); if (f !== foot) { foot = f; if (!air && act !== 'slide' && !top && mie.k < .5 && speed > .3 && st.mode !== 'title') { step.x = x; step.y = y; step.s = st.s || 0; step.foot = f % 2 ? 'right' : 'left'; if (!st.quiet) emit('step', step); } } }   // a sound for every real footfall
     for (const n of names) W[n] = 0;
     let over = 0; for (const l of lay) { if (!l.n) continue; l.w = clamp(l.w + Math.sign(l.to - l.w) * l.k * dt, 0, 1); if (l.w <= 0 && !l.to) { l.n = ''; continue; } }
     for (const l of lay) if (l.n) over += smooth(l.w, 0, 1); const fit = over > 1 ? 1 / over : 1, under = Math.max(0, 1 - over);

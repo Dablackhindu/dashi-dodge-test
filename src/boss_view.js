@@ -1,6 +1,7 @@
 // The three bosses, drawn from state.boss (rules in boss.js) by turning the parts of the models. There are no clips.
 // The models face +z, which is towards the chef: the boss is ahead of him at z = -s.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const url = f => new URL('../assets/world/sourced/' + f, import.meta.url).href;
 const FILES = { pot: 'boss_pot.glb', kitchen: 'boss_kitchen.glb', barrels: 'boss_barrels.glb' };
@@ -22,8 +23,34 @@ export function createBossView(scene, loader, world = null) {
   function take(name, gltf) {
     const root = new THREE.Group(), n = {}, rest = {}; root.name = 'boss_' + name; root.add(gltf.scene); root.visible = false;
     gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } if (o.name) { n[o.name] = o; rest[o.name] = o.position.clone(); } });
-    group.add(root); M[name] = { root, n, rest };
+    group.add(root); M[name] = { root, n, rest }; string(name, M[name]);
   }
+  // ---- the staked coins (boss bet): he wears them on red cords, one coin for each coin staked, 50 at most ----
+  // state.bet = sim.bet. Worn from the moment the bet is on; if it ends while he bows the coins fly to the chef, if it ends in the fight they are his to keep.
+  const COINS = 50, SPOT = {}, cord = {}, from = new Float32Array(COINS * 3), one = new THREE.Vector3(), two = new THREE.Vector3(), scl = new THREE.Vector3(), qt = new THREE.Quaternion(), qs = new THREE.Quaternion(), eu = new THREE.Euler(), mt = new THREE.Matrix4(), ml = new THREE.Matrix4(), FACE = new THREE.Vector3(0, 0, 1); let stake = 0, fly = 9, won = false, kept = false;
+  const paint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const purse = new THREE.InstancedMesh(mergeGeometries([paint(new THREE.CylinderGeometry(.5, .5, .10, 20).rotateX(PI / 2), '#f0a828'), paint(new THREE.TorusGeometry(.44, .075, 6, 20), '#ffd45e'), paint(new THREE.BoxGeometry(.24, .24, .125), '#7a4310')]), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .55, roughness: .32, emissive: '#8a4a00', emissiveIntensity: .45 }), COINS);
+  purse.name = 'boss_coins'; purse.frustumCulled = false; purse.castShadow = true; purse.visible = false; purse.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(purse);
+  function string(name, m) { // where each coin hangs: found once, by looking at the model from outside
+    const list = [], ray = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(), runs = []; m.root.updateMatrixWorld(true);
+    const at = (nodes, far, fall) => { ray.set(o, d); const h = ray.intersectObjects(nodes, true).find(h => h.point.z < far); return h ? h.point.clone().addScaledVector(d, -.07) : fall; };
+    if (name === 'pot') { const on = [m.n.body, m.n.jaw].filter(Boolean), ring = (n, wide, y) => { const r = []; for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = u * wide, h = y(abs(u)); d.set(-sin(a), 0, -Math.cos(a)); o.set(sin(a) * 4, h, Math.cos(a) * 4); const p = at(on, 9, new THREE.Vector3(sin(a) * 1.45, h, Math.cos(a) * 1.45)); r.push({ p, n: d.clone().negate() }); } runs.push(r); }; ring(20, 1.9, () => 2.62); ring(30, 1.42, u => .66 + 1.5 * u ** 2.1); }
+    else if (name === 'kitchen') { const on = [m.n.body, m.n.counter].filter(Boolean), swag = (n, w, y, sag, k, z) => { const r = []; for (let i = 0; i < n; i++) { const u = i / (n - 1), x = (u * 2 - 1) * w, h = y - sag * abs(sin(u * PI * k)); d.set(0, 0, -1); o.set(x, h, 6); r.push({ p: z ? new THREE.Vector3(x, h, z) : at(on, 1.35, new THREE.Vector3(x, h, 1.2)), n: new THREE.Vector3(0, 0, 1) }); } runs.push(r); }; swag(18, .95, 3.12, .2, 2, 0); swag(18, .92, 2.2, .42, 1, 1.24); swag(14, .7, 1.42, .2, 2, 0); }
+    else { // he stands end on to the chef: rings of seven on the barrel ends that show, whichever side of the path he is on; the rest along the side that passes him
+      for (const [b, sides] of [[3, [1]], [5, [1]], [6, [1, -1]], [4, [-1]], [1, [-1]]]) { const k = m.n[NAMES[b]]; if (k) for (const e of sides) for (let i = 0; i < 7; i++) { const a = i / 7 * PI * 2; list.push({ on: k, p: new THREE.Vector3(e * .69, Math.cos(a) * .36, sin(a) * .36), n: new THREE.Vector3(e, 0, 0) }); } }
+      for (const b of [2, 5]) { const k = m.n[NAMES[b]]; if (k) for (let i = 0; i < 4; i++) list.push({ on: k, p: new THREE.Vector3((i - 1.5) * .3, .1, BARREL + .04), n: FACE }); } }
+    for (const r of runs) { for (const c of r) list.push({ on: m.root, ...c }); const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(r.map(c => c.p.clone().addScaledVector(c.n, -.02))), 60, .035, 6), new THREE.MeshStandardMaterial({ color: '#c0281c', roughness: .7 })); t.castShadow = true; t.visible = false; m.root.add(t); (cord[name] ||= []).push(t); }
+    SPOT[name] = list.map(c => ({ on: c.on, p: c.p, q: new THREE.Quaternion().setFromUnitVectors(FACE, c.n) }));
+  }
+  function coins(state, dt, b) { // allocates nothing
+    const bet = state.bet, on = bet?.id === 'boss' && bet.step === 'on', L = SPOT[id]; if (on) { if (!stake) fly = 9; stake = min(COINS, max(1, Math.round(bet.stake || 0))); won = kept = false; } else if (stake && b && b.act !== 'bow') kept = true; /* the bet went while he still fought: lost */ else if (stake && !won && !kept && fly > 8 && b?.act === 'bow') { won = true; fly = 0; for (const k in cord) for (const t of cord[k]) t.visible = false; for (let i = 0; i < stake; i++) { purse.getMatrixAt(i, mt); one.setFromMatrixPosition(mt); one.toArray(from, i * 3); } }
+    if (fly < 8) { // home to the chef, one after the other
+      fly += dt; for (let i = 0; i < stake; i++) { const u = clamp((fly - i * .012) / .75, 0, 1), k = u * u * (3 - 2 * u); one.fromArray(from, i * 3); two.set(state.x, state.y + 1.1, -state.s); one.lerp(two, k); one.y += sin(u * PI) * 1.3; qt.setFromEuler(eu.set(u * 9 + i, i, 0)); purse.setMatrixAt(i, mt.compose(one, qt, scl.setScalar(u < 1 ? .27 * (1 - .45 * u) : 0))); } purse.instanceMatrix.needsUpdate = true; if (fly > 1.5) { stake = 0; fly = 9; won = false; purse.visible = false; } return; }
+    const worn = stake > 0 && !!b && !!L; purse.visible = worn; for (const k in cord) for (const t of cord[k]) t.visible = worn && k === id; if (!worn) { if (!b && !on) stake = 0; return; }
+    M[id].root.updateMatrixWorld(true); purse.count = min(stake, L.length); const shake = act === 'strike' || act === 'hurt' ? 1 : .35;
+    for (let i = 0; i < purse.count; i++) { const c = L[i * 19 % L.length], w = clock * 11 + i * 1.7; let show = c.on.visible ? 1 : 0; ml.compose(c.p, qs.copy(c.q).multiply(qt.setFromEuler(eu.set(.30 * shake * sin(w) - .12, .35 * shake * sin(w * .7 + 1), .3 * sin(w * .5)))), scl.setScalar(max(.0001, .27 * show))); purse.setMatrixAt(i, mt.multiplyMatrices(c.on.matrixWorld, ml)); } purse.instanceMatrix.needsUpdate = true;
+  }
+
   const load = models => loading ||= Promise.all(Object.keys(FILES).map(async k => {
     try { take(k, await loader.loadAsync(url(FILES[k]))); } catch (e) { console.warn('[boss]', k, e?.message || e); }
     if (M.pot?.n.rope) M.pot.n.rope.visible = false; // no shrine rope on a boss: shrines are never mocked
@@ -117,14 +144,14 @@ export function createBossView(scene, loader, world = null) {
   function reset() { id = null; act = ''; actT = clock = wheel = slosh = 0; phase = 0; fresh = true; refill(); unshrink(); for (const k in P) P[k] = 0; for (const k in M) M[k].root.visible = false; }
 
   function update(state, dt) {
-    const b = state && state.boss; if (!b) { if (id !== null) reset(); return; }
+    const b = state && state.boss; if (!b) { if (id !== null) reset(); if (state && (stake || fly < 8)) coins(state, dt, null); return; }
     if (b.id !== id) { reset(); id = b.id; lastS = b.s; }
     const struck = b.act === 'strike' && (act !== 'strike' || b.actT < actT); act = b.act; actT = b.actT; clock += dt;
     if (b.phase !== phase) { phase = b.phase; if (id === 'barrels') refill(); }
     const m = M[id]; if (!m) return; const ds = b.s - lastS; lastS = b.s;
     const y = b.y ?? (world?.heightAt ? world.heightAt(b.s) || 0 : 0); m.root.position.set(b.x || 0, y, -b.s); m.root.visible = true;
-    if (id === 'pot') pot(m, b, dt); else if (id === 'kitchen') kitchen(m, b, dt, ds); else { barrels(m, b, dt, struck); unshrink(); } grown = state.loop || 0; mutate(id, m, b);
+    if (id === 'pot') pot(m, b, dt); else if (id === 'kitchen') kitchen(m, b, dt, ds); else { barrels(m, b, dt, struck); unshrink(); } grown = state.loop || 0; mutate(id, m, b); coins(state, dt, b);
     fresh = false;
   }
-  return { group, load, update, reset, grow(models) { for (const k in mut) if (!mut[k]) grow(k, models); }, show(v) { for (const k in mut) if (mut[k]) mut[k].visible = v; }, get ready() { return Object.keys(M); } };
+  return { group, load, update, reset, get stake() { return stake; }, get paying() { return fly < 8; }, purse, cord, grow(models) { for (const k in mut) if (!mut[k]) grow(k, models); }, show(v) { for (const k in mut) if (mut[k]) mut[k].visible = v; purse.visible = v; for (const k in cord) for (const t of cord[k]) t.visible = v; }, get ready() { return Object.keys(M); } };
 }

@@ -117,7 +117,7 @@ export function createHud(root = document.body) {
   <div class="screen pause" role="dialog" aria-label="Paused"><div class="card"><h2>Paused</h2><div class="menu"></div></div></div>
   <div class="screen gates" role="dialog" aria-label="Where to start"><div class="card"><h2>Where from?</h2><div class="menu"></div></div></div>
   <div class="screen sum" role="dialog" aria-label="Your run"><div class="card"><div>Score</div><div class="big lt">0</div><div class="delta"></div><dl></dl><div class="new"></div><div class="menu"></div><div class="left"></div></div></div>`;
-  root.append(el);
+  el.classList.toggle('touch', !!globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches); root.append(el); // same test as input.js: a phone never sees keyboard keys, not even while loading
   const $ = s => el.querySelector(s), last = {}, arc = $('.arc'), pips = [...el.querySelectorAll('.pips i')], pw = {}; for (const d of el.querySelectorAll('.pw')) pw[d.dataset.k] = { d, ring: d.querySelector('.ring'), n: d.querySelector('b'), was: -1 };
   const plate = [...el.querySelectorAll('.plate i')], dish = $('.dish'), slot = [...el.querySelectorAll('.sk>div')], skId = ['', '', ''], skLv = [0, 0, 0];
   const N = { age: $('.age .n'), ageBox: $('.age'), cost: $('.cost'), score: $('.score .n'), coins: $('.c'), xp: $('.x'), meter: $('.meter'), shock: $('.shock'), move: $('.move'), moveKey: $('.move kbd'), hint: $('.hint') };

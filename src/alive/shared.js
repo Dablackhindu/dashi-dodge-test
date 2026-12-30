@@ -1,5 +1,7 @@
 // Values every alive layer shares by reference: time, wind, sun, haze, the chef's last few metres. Plus small shader helpers.
 import * as THREE from 'three';
+// THE LOOK SWITCH (stage 4, job 1A). ?look=2 = the richer, shinier picture, anything else = the picture as it was. To make look 2 the default: test for !== '1' instead.
+export const FINE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('look') === '2';
 export const PAST = 9; // where the chef was, one sample a metre: x in .x, how close to the ground in .y
 export const U = {
   uT: { value: 0 }, uGust: { value: 0 }, uSeason: { value: 0 }, uRavine: { value: 0 },
@@ -61,6 +63,11 @@ export function patchFog() {
     vec3 aC = fogColor + aliveFog[1].rgb * aliveFog[0].w * ( .10 * aS * aS + .40 * pow( aS, 14. ) );
     float aM = aliveFog[1].w * exp( -max( aH, 0. ) * .55 ) * smoothstep( 45., 130., aD ); // low mist gathers in the distance, never at your feet
     gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( aC, aliveFog[3].rgb, aM * .5 ), max( aF, aM ) );`);
+  // Look 2: solid things more than 68 m from the camera and off the path write how far away they are into alpha (1 = sharp). post.js softens only those. Anything drawn over them later puts alpha back, so marks, petals and the chef stay sharp.
+  if (FINE) K.fog_fragment += `
+#if defined(USE_FOG) && defined(OPAQUE)
+  gl_FragColor.a = 1. - smoothstep( 68., 130., length( vAliveView ) ) * max( smoothstep( 5., 7., abs( vAliveView.x + aliveFog[3].w ) ), smoothstep( 7., 10., aliveFog[2].w + dot( vAliveView, aliveFog[2].xyz ) ) );
+#endif`;
   if (K.fog_fragment === was) console.warn('[alive] three changed fog_fragment: plain fog only');
 }
 

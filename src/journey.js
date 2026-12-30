@@ -75,7 +75,7 @@ export function createJourney(root, { calm = () => false, busy = () => 0, second
       if (n !== next) for (let i = 0; i < stops.length; i++) { els[i].classList.toggle('gone', n < 0 || i < n); els[i].classList.toggle('next', i === n); }
       if (n !== next || far !== near) { next = n; near = far; const k = stops[n]; cap.innerHTML = k ? `<b>${k.name || SAY[k.kind]}</b> in ${num(far)} m` : '<b>The end of the road</b>'; el.setAttribute('aria-label', cap.textContent); }
     },
-    unroll(s, secs = seconds) { const w = held ? 0 : busy(); if (w > 0) { clearTimeout(wait); wait = setTimeout(() => api.unroll(s, secs), w + 60); return; } show(); api.move(s, true); if (!held) timer = setTimeout(hide, secs * 1000); },
+    unroll(s, secs = seconds) { const w = held ? 0 : Math.max(busy(), root.classList.contains('offer') ? 300 : 0); /* a bet sign has the place */ if (w > 0) { clearTimeout(wait); wait = setTimeout(() => api.unroll(s, secs), w + 60); return; } show(); api.move(s, true); if (!held) timer = setTimeout(hide, secs * 1000); },
     tuck() { if (!open || held) return; clearTimeout(timer); run++; open = false; el.classList.remove('on', 'sum'); root.classList.remove('scrolling'); }, // a big message needs the place
     hold(why, s) { held = why || ''; el.classList.toggle('sum', held === 'sum'); if (held) { show(); if (s !== undefined) api.move(s, true); } else hide(); },
     clear() { held = ''; clearTimeout(timer); clearTimeout(wait); run++; open = false; el.classList.remove('on', 'sum'); root.classList.remove('scrolling'); },

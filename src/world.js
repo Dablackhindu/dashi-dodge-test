@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildSets } from './alive/bossets.js';
 import { buildJourney, lanternAt } from './alive/journeyset.js';
-import { LOOK } from './alive/shared.js';
+import { LOOK, FINE } from './alive/shared.js'; // FINE = the richer look, ?look=2
 
 const TILE = 24, TAU = Math.PI * 2, DROP = 4.5, CLIMB = 2;      // the ravine lies 4.5 m lower; its far end steps up 2 m
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
@@ -50,7 +50,7 @@ const GROUND = (o) => `{
   float green=smoothstep(.0,.05,diffuseColor.g-max(diffuseColor.r,diffuseColor.b)*1.04); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*uTint,green);
   ${o.path ? `{ float big=texture2D(tScatter,g*.0117+.13).b, mid=texture2D(tScatter,g.yx*.027+.61).b; gStone=1.-green; float inPath=1.-smoothstep(4.6,5.0,abs(vWp.x));
     diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.80*vec3(1.05,.99,.90),gStone); diffuseColor.rgb*=.84+.36*big; diffuseColor.rgb*=mix(vec3(1.06,1.,.92),vec3(1.0,1.,.98),mid);             // no two stretches of path share a tone
-    gWet=smoothstep(.50,.66,mid*.7+big*.3)*gStone*inPath*${o.wet ?? 1}.; diffuseColor.rgb*=1.-.30*gWet; }` : ''}
+    gWet=smoothstep(${FINE ? '.43,.60' : '.50,.66'},mid*.7+big*.3)*gStone*inPath*${o.wet ?? 1}.; diffuseColor.rgb*=1.-${FINE ? '.44' : '.30'}*gWet; }` : ''}
   ${o.bank ? 'float mk=1.-smoothstep(14.,40.,length(vViewPosition)); vec3 md=texture2D(tMoss,g*.62).rgb; diffuseColor.rgb*=mix(1.,.30+1.36*md.b,mk);' : ''}
   float fl=smoothstep(.72,.92,up)*${(o.fall ?? 1).toFixed(2)};
   if(fl>.01){ vec2 r=mat2(.8,-.6,.6,.8)*g; float n2=texture2D(tScatter,g*.031+.7).b, side=smoothstep(2.6,5.2,abs(vWp.x));
@@ -67,20 +67,29 @@ function dress(m, o = {}) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS);
     let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <map_fragment>', '#include <map_fragment>\n' + (o.show ? SHOW : '') + GROUND(o)).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIT)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.path ? 'roughnessFactor=mix(roughnessFactor,roughnessFactor*.50,gWet);' : ''}roughnessFactor=mix(roughnessFactor,.75,gSnow);`).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-gSnow;');
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.path ? `roughnessFactor=mix(roughnessFactor,roughnessFactor*${FINE ? '.26' : '.50'},gWet);` : ''}roughnessFactor=mix(roughnessFactor,.75,gSnow);`).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-gSnow;');
     if (o.path) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float dc=length(vViewPosition), k=(1.-smoothstep(9.,26.,dc))*(1.-gSnow)*mix(.35,1.,gStone); if(k>.01){ vec2 q=vWp.xz*vec2(1.25,-1.25); vec2 a=texture2D(tDetail,q).rg*2.-1., b=texture2D(tDetail,q.yx*2.7+.37).rg*2.-1.; b=b.yx; vec2 d=a*.55+b*.40; normal=normalize(normal+k*(viewMatrix*vec4(d.x,0.,-d.y,0.)).xyz); } }`);
+{ float dc=length(vViewPosition), k=(1.-smoothstep(9.,26.,dc))*(1.-gSnow)*mix(.35,1.,gStone)${FINE ? '*(1.-.65*gWet)' : ''}; if(k>.01){ vec2 q=vWp.xz*vec2(1.25,-1.25); vec2 a=texture2D(tDetail,q).rg*2.-1., b=texture2D(tDetail,q.yx*2.7+.37).rg*2.-1.; b=b.yx; vec2 d=a*.55+b*.40; normal=normalize(normal+k*(viewMatrix*vec4(d.x,0.,-d.y,0.)).xyz); } }`);
     if (o.bank) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { float k=(1.-smoothstep(10.,30.,length(vViewPosition)))*(1.-gSnow); if(k>.01){ vec2 d=texture2D(tMoss,vWp.xz*.62).rg*2.-1.; normal=normalize(normal+k*.8*(viewMatrix*vec4(d.x,0.,d.y,0.)).xyz); } }`);
     if (o.path && !o.wet0) f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>
 { float sk=texture2D(tSky,vec2(vWp.x/28.+.5,1.-fract(-vWp.z/12.))).r; sk=mix(1.,sk,.85); reflectedLight.indirectDiffuse*=sk; reflectedLight.indirectSpecular*=sk; }`);
+    if (FINE && o.path) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor*=1.+.6*gWet; material.specularColorBlended*=1.+.6*gWet;'); // a film of water throws back more than dry stone
+    if (FINE && o.path) f = f.replace(LIT, LIT + ' reflectedLight.directSpecular*=1.-.65*gWet;'); // the wet stone mirrors the sky; the sun itself must not burn a white patch into the path
+    if (o.coat) f = f.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+{ float red=smoothstep(.03,.16,diffuseColor.r-max(diffuseColor.g,diffuseColor.b)), blk=1.-smoothstep(.02,.07,max(diffuseColor.r,diffuseColor.g)); material.clearcoat*=max(red,blk*.8)*(1.-gSnow); material.clearcoatF0=vec3(.05); }`); // lacquer lies on the red and the black, not on the stone feet
     sh.fragmentShader = f;
   };
   m.customProgramCacheKey = () => 'dashi' + key; return m;
 }
+// Look 2: the same material with a clear coat of lacquer over it.
+const coats = new Map(), lacquer = (m, coat, coatRough, rough) => {
+  if (coats.has(m)) return coats.get(m); const p = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(p, m); p.defines = { STANDARD: '', PHYSICAL: '' };
+  p.clearcoat = coat; p.clearcoatRoughness = coatRough; p.roughness = m.roughness * rough; coats.set(m, p); coats.set(p, p); return p;
+};
 // Leaves and blossom: each card turns over at its own moment when the season changes, bends in the wind and lets the sun through.
-function foliage(map) {
-  const m = new THREE.MeshStandardMaterial({ map, roughness: .85, side: THREE.DoubleSide, alphaTest: .42, alphaToCoverage: true }); m.name = 'M_foliage'; map.anisotropy = 4;
+function foliage(map, back = false) { // back = trees more than 58 m ahead in look 2: hard edges, so they count as solid and may go soft with the distance
+  const m = new THREE.MeshStandardMaterial({ map, roughness: .85, side: THREE.DoubleSide, alphaTest: .42, alphaToCoverage: !back }); m.name = 'M_foliage'; map.anisotropy = 4;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 _centre; attribute vec3 _rnd; uniform float uSeason,uTime; uniform vec3 uBare; varying float vAo,vCell,vHue;\n${VERT}`)
@@ -102,7 +111,7 @@ diffuseColor.rgb*=vAo;`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal; float faceDirection=1.;')
       .replace('#include <opaque_fragment>', `{ vec3 V=normalize(cameraPosition-vWp); float t=pow(clamp(dot(-V,uSunDir)*.5+.5,0.,1.),3.); outgoingLight+=diffuseColor.rgb*uSunCol*(.10+.42*t)*vAo*(vCell>2.5?.3:1.); }\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dashi-leaf'; return m;
+  m.customProgramCacheKey = () => 'dashi-leaf' + (back ? '-back' : ''); return m;
 }
 // Small plants, made here from plain blades: no see-through cards.
 function plantGeo(kind, R) {
@@ -194,6 +203,19 @@ function skyLight(renderer, scene, L) {
     fragmentShader: `varying vec3 d;uniform vec3 hor,zen,low,sun,sc;uniform float fill;void main(){vec3 r=normalize(d);vec3 c=r.y>0.?mix(hor,zen,1.-exp(-r.y*2.6)):mix(hor*.6,low,1.-exp(r.y*6.));float s=max(dot(r,normalize(sun)),0.);
       c+=sc*(pow(s,6.)*.22+pow(s,50.)*1.1);c+=vec3(1.,.93,.86)*fill*pow(max(dot(r,normalize(vec3(-.25,.5,.9))),0.),2.);gl_FragColor=vec4(c,1.);}` })));
   const pm = new THREE.PMREMGenerator(renderer); let rt = null;
+  if (FINE) { // a sky worth reflecting: warm towards the sun, cool behind, a small strong sun, bright cloud and a dark line of trees at both sides, so shiny things show a shape
+    dome.children[0].material.fragmentShader = `varying vec3 d;uniform vec3 hor,zen,low,sun,sc;uniform float fill;
+      float n2(vec2 p){return .5+.25*sin(p.x*2.1+1.7*sin(p.y*1.3))+.25*sin(p.y*3.3+p.x*1.1+2.*sin(p.x*.9));}
+      void main(){vec3 r=normalize(d),S=normalize(sun);float e=r.y,s=max(dot(r,S),0.),az=.5+.5*dot(normalize(r.xz+1e-5),normalize(S.xz));
+      vec3 h=hor*mix(vec3(.66,.80,1.02),vec3(1.22,1.02,.80),az*az),z=zen*mix(vec3(.80,.90,1.08),vec3(1.05,1.,.95),az);
+      vec3 c=e>0.?mix(h,z,1.-exp(-e*2.6)):mix(h*.6,low,1.-exp(e*6.));
+      vec2 q=r.xz/(max(e,0.)+.25);c+=(hor*.55+sc*.35)*smoothstep(.52,.86,n2(q*1.4))*smoothstep(.05,.3,e)*(.35+.65*az);
+      float a=atan(r.x,-r.z),side=smoothstep(.25,.75,abs(r.x)),top=.30+.10*sin(a*7.)+.05*sin(a*19.+1.);c=mix(c,low*.55+hor*.10,side*.75*(1.-smoothstep(top-.05,top+.05,e))*smoothstep(-.12,.02,e));
+      c+=sc*(pow(s,8.)*.40+pow(s,90.)*5.5+pow(s,700.)*16.);
+      c+=vec3(1.,.93,.86)*fill*pow(max(dot(r,normalize(vec3(-.25,.5,.9))),0.),2.);gl_FragColor=vec4(c,1.);}`;
+    const size = L.low_ ? 128 : 256, pool = [], fresh = pm._allocateTarget.bind(pm); let flip = 0; pm._allocateTarget = () => pool[flip ^= 1] ||= fresh(); // two pictures used in turn: nothing is made or thrown away in play
+    return () => { u.fill.value = L.fill; const was = renderer.getRenderTarget(), n = pm.fromScene(dome, 0, .1, 50, { size }); renderer.setRenderTarget(was); scene.environment = n.texture; };
+  }
   return () => { u.fill.value = L.fill; const was = renderer.getRenderTarget(), n = pm.fromScene(dome, 0, .1, 50, { size: 64 }); renderer.setRenderTarget(was); scene.environment = n.texture; rt?.dispose(); rt = n; };
 }
 
@@ -208,11 +230,16 @@ export async function buildWorld(scene, q = 'high') {
   // ---- kinds of scenery ----
   const kinds = {}, leafMat = foliage(leafTex), glows = [];
   const parts = (n, ok) => { const r = []; src[n]?.scene.updateMatrixWorld(true); src[n]?.scene.traverse(m => { if (m.isMesh && ok(m.name)) { const g = m.geometry.clone().applyMatrix4(m.matrixWorld); r.push({ geometry: g, material: mat(m.material, n) }); } }); return r; };
-  const mat = (m, n) => { if (m.name === 'M_foliage') return leafMat; if (/_glow/.test(m.name)) { if (!glows.includes(m)) { m.userData.base = m.emissiveIntensity; glows.push(m); } return m; } return dress(m, { path: /^tile/.test(n) ? 1 : 0, wet0: /ravine/.test(n) ? 1 : 0, bank: /^bank/.test(n) ? 1 : 0, fall: /ravine/.test(n) ? 0 : /torii|bamboo/.test(n) ? .5 : 1, rock: /rocks/.test(n) ? 1 : 0 }); };
+  const mat = (m, n) => { if (m.name === 'M_foliage') return leafMat; if (/_glow/.test(m.name)) { if (!glows.includes(m)) { m.userData.base = m.emissiveIntensity; glows.push(m); } return m; } const coat = FINE && /torii|shrine_small/.test(n); return dress(coat ? lacquer(m, 1, .10, .82) : m, { ...(coat && { coat: 1 }), path: /^tile/.test(n) ? 1 : 0, wet0: /ravine/.test(n) ? 1 : 0, bank: /^bank/.test(n) ? 1 : 0, fall: /ravine/.test(n) ? 0 : /torii|bamboo/.test(n) ? .5 : 1, rock: /rocks/.test(n) ? 1 : 0 }); };
   const kind = (name, p, cap, cast) => { if (p.length) kinds[name] = new Kind(group, name, p, cap, cast); };
   const near = n => !/_lod1/.test(n), far = n => /_lod1/.test(n);
+  if (FINE) { // coins and steel: polished
+    src.coin_dashi?.scene.traverse(m => { if (m.isMesh && !/_glow/.test(m.material.name)) m.material = lacquer(m.material, .8, .12, .62); });
+    for (const n of ['pan_hot', 'pan_hot_old', 'board_knives', 'board_knives_old', 'sourced/drop_ladle', 'sourced/pot_lid', 'sourced/teapot_pour']) src[n]?.scene.traverse(m => { if (m.isMesh && !/_glow/.test(m.material.name) && !m.material.userData.shone) { m.material.userData.shone = true; m.material.roughness *= .66; } });
+  }
   for (const n of TILES) { kind(n, parts(n, near), 12, false); kind(n + '_far', parts(n, far), 12, false); }
   for (const [n, cap, cast] of [['torii_a', 24, true], ['lantern_stone', 130, true], ['tree_blossom', 90, false], ['tree_maple', 90, false], ['wall_stone', 90, true]]) { kind(n, parts(n, near), cap, cast); kind(n + '_far', parts(n, m => far(m) || (n === 'lantern_stone' && /light/.test(m))), n[1] === 'r' ? 260 : cap, false); }
+  const BACK = {}; if (FINE) { const leafBack = foliage(leafTex, true); for (const n of ['tree_blossom', 'tree_maple']) { kind(n + '_back', parts(n, far).map(p => p.material === leafMat ? { geometry: p.geometry, material: leafBack } : p), 260, false); if (kinds[n + '_back']) BACK[n + '_far'] = n + '_back'; } }
   kind('bank_l', parts('bank_l', near), 24, false); kind('bank_r', parts('bank_r', near), 24, false); for (const [k, ok] of [['bamboo_clump', near], ['bamboo_clump_far', far]]) kind(k, parts('bamboo_clump', ok), 240, false);
   for (const open of ['in', 'mid', 'out']) kind('bank_r_' + open, parts('bank_r', near).map(p => { const g = p.geometry, a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, a.getY(i) * lowAt(open, -a.getZ(i))); g.computeVertexNormals(); return p; }), 12, false);
   for (let i = 0; i < 8; i++) kind('rock_' + i, parts('rocks_moss', n => n === 'rock_' + i), 90, false);
@@ -273,10 +300,20 @@ export async function buildWorld(scene, q = 'high') {
   // ---- sun and sky light ----
   const light = {}; for (const k of VEC) light[k] = k === 'dir' || k === 'glow' ? new THREE.Vector3() : new THREE.Color(); for (const k of NUM) light[k] = 0;
   const sun = new THREE.DirectionalLight(0xffffff, 4); sun.castShadow = true; sun.shadow.mapSize.setScalar(q === 'low' ? 1024 : 4096); Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 24, bottom: -12, near: 1, far: 90 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.5; scene.add(sun, sun.target);
-  const relight = skyLight(renderer, scene, light), ownFog = scene.fog ? null : (scene.fog = new THREE.Fog(0xffd0a0, 20, 150)), ownBack = scene.background ? null : (scene.background = new THREE.Color());
+  light.low_ = q === 'low'; const relight = skyLight(renderer, scene, light), ownFog = scene.fog ? null : (scene.fog = new THREE.Fog(0xffd0a0, 20, 150)), ownBack = scene.background ? null : (scene.background = new THREE.Color());
+  // Look 2: five lamps (three on 'faster') that walk along with him, each standing in a lantern beside the path. A lamp is dark at the moment it moves on to its next lantern, so none is ever switched on or off.
+  const lamps = Array.from({ length: !FINE ? 0 : q === 'low' ? 3 : 5 }, (_, i) => { const l = new THREE.PointLight(0xffa552, 0, 8.5, 2); l.name = 'lamp_' + i; scene.add(l); return l; }), LAMP = { n: new Int32Array(128).fill(-1), p: new Float32Array(128 * 3), y: 1.25 }, STEP6 = 6, SPAN = lamps.length * STEP6;
+  if (FINE) { const g = kinds.lantern_stone?.im.find(i => /_glow/.test(i.material.name))?.geometry; if (g) { g.computeBoundingBox(); LAMP.y = (g.boundingBox.min.y + g.boundingBox.max.y) / 2; } }
+  const noteLamps = (a, s0, dy) => { for (let o = 0; o < a.length; o += 16) { const x = a[o + 12]; if (Math.abs(x) > 9) continue; const s = s0 - a[o + 14], n = Math.floor(s / STEP6), i = (n & 63) * 2 + (x > 0 ? 1 : 0); LAMP.n[i] = n; LAMP.p[i * 3] = x; LAMP.p[i * 3 + 1] = a[o + 13] + dy + LAMP.y * a[o + 5]; LAMP.p[i * 3 + 2] = s; } };
+  const walkLamps = (st, cur) => {
+    const first = Math.ceil((st.s - 7) / STEP6), L = lamps.length; for (let j = 0; j < L; j++) {
+      const n = first + (((j - first) % L) + L) % L, at = (n * STEP6 - (st.s - 7)) / SPAN, l = lamps[j]; let i = (n & 63) * 2 + (n & 1); if (LAMP.n[i] !== n) i ^= 1;
+      if (LAMP.n[i] !== n) { l.intensity = 0; continue; } const x = LAMP.p[i * 3]; l.position.set(x - Math.sign(x) * .9, LAMP.p[i * 3 + 1] - cur, -LAMP.p[i * 3 + 2]); l.intensity = (2.5 + 2.6 * light.lamp) * ss(0, .14, at) * (1 - ss(.78, 1, at));
+    }
+  };
   scene.userData.light = light;                                   // for the sky: sun direction and colours at this moment
   let day = -9, lit = -9, seasonK = 0, moodWas = 0, moodLit = 0, sets = null, jr = null, lookWas = 0, lookLit = 0, lookSet = null, coldWas = 0, pulseWas = 0;
-  const bright = () => { const n = U.uSnow.value; sun.intensity = light.si * (1 - .62 * n); scene.environmentIntensity = light.env * (1 - .42 * n * ss(.5, 1.2, light.hor.g + light.zen.g)); }; // snow throws back a lot of light
+  const bright = () => { const n = U.uSnow.value; sun.intensity = light.si * (1 - .62 * n); scene.environmentIntensity = light.env * (FINE ? .9 : 1) * (1 - .42 * n * ss(.5, 1.2, light.hor.g + light.zen.g)); }; // snow throws back a lot of light
   const setTime = k => {
     k = ((k % 4) + 4) % 4; const mood = sets?.mood, mk = mood?.k || 0; const lk = LOOK.set ? LOOK.k : 0; if (k === day && mk === moodWas && lk === lookWas && LOOK.set === lookSet) return; day = k; moodWas = mk; const newLook = LOOK.set !== lookSet; lookWas = lk; lookSet = LOOK.set; const a = DAY[Math.floor(k)], b = DAY[(Math.floor(k) + 1) % 4], t = ss(0, 1, k % 1);
     for (const n of VEC) for (let i = 0; i < 3; i++) light[n][n === 'dir' || n === 'glow' ? 'xyz'[i] : 'rgb'[i]] = lerp(a[n][i], b[n][i], t); for (const n of NUM) light[n] = lerp(a[n], b[n], t); if (lk > 0) { const w = LOOK.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], lk); else light[n] = lerp(light[n], w[n], lk); } if (mk > 0) { const w = mood.set.w; for (const n in w) if (w[n].isColor) light[n].lerp(w[n], mk); else light[n] = lerp(light[n], w[n], mk); } light.dir.normalize(); light.glow.normalize();
@@ -303,7 +340,7 @@ export async function buildWorld(scene, q = 'high') {
   const drawn = (kind, L, i, dy, grow, sink) => {
     const s0 = i * TILE, ravin = isRavine(kind), S = drawn.s, floor = kinds[kind] || kinds[ravin ? 'tile_ravine_a' : 'tile_steps_a'];
     if (floor && !(sink > 0 && i === ev.i)) (s0 - S > 34 && kinds[floor.name + '_far'] || floor).add(FLOOR, s0, dy, 1, 1);
-    for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n], d = s0 - S; if (SMALL[k] && (d > SMALL[k] || sink > 0 || grow < 1)) continue; const K = kinds[d > 44 && FAR[k] || k]; if (!K) continue; const g = grow < 1 && !/^bank/.test(k) ? grow : 1; if (g > .02) K.add(a, s0, dy, 1, g, ev.on && (i === ev.i || i === ev.i - 1) && !/^(bank|cut)/.test(k) ? .001 : 1, ev.on && /^(tree|bamboo)/.test(k) && ev.t < 2 ? 1 - .999 * ss(.25, .75, ev.w) : 1); }
+    for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n], d = s0 - S; if (SMALL[k] && (d > SMALL[k] || sink > 0 || grow < 1)) continue; let nm = d > 44 && FAR[k] || k; if (FINE) { if (d > 58 && BACK[nm]) nm = BACK[nm]; if (k === 'lantern_stone' && grow === 1 && d < 60) noteLamps(L.e[n][1], s0, dy); } const K = kinds[nm]; if (!K) continue; const g = grow < 1 && !/^bank/.test(k) ? grow : 1; if (g > .02) K.add(a, s0, dy, 1, g, ev.on && (i === ev.i || i === ev.i - 1) && !/^(bank|cut)/.test(k) ? .001 : 1, ev.on && /^(tree|bamboo)/.test(k) && ev.t < 2 ? 1 - .999 * ss(.25, .75, ev.w) : 1); }
   };
   const FLOOR = new Float32Array(new THREE.Matrix4().elements);
   const byIndex = (a, b) => a.index - b.index;
@@ -313,7 +350,7 @@ export async function buildWorld(scene, q = 'high') {
   };
   const laid = (L, i, y) => { const d = i * TILE - drawn.s; for (let n = 0; n < L.e.length; n++) { const [k, a] = L.e[n]; if (SMALL[k] && d > SMALL[k]) continue; kinds[d > 44 && FAR[k] || k]?.add(a, i * TILE, y, 1, 1); } }; // signs laid over a tile
   const rebuild = st => {
-    for (let n = 0; n < kindList.length; n++) kindList[n].n = kindList[n].h = 0; drawn.s = st.s;
+    for (let n = 0; n < kindList.length; n++) kindList[n].n = kindList[n].h = 0; drawn.s = st.s; if (FINE) LAMP.n.fill(-1);
     for (let n = 0; n < order.length; n++) {
       const t = order[n], i = t.index, r = isRavine(t.kind), y = levelOf(i), h = Math.imul(i + 3, 0x9E3779B1) >>> 8; if ((i + 1) * TILE < st.s - 12 - 30 * (st.view?.k || 0)) continue;
       if (jr.market) { drawn('tile_steps_b', jr.marketAt(i), i, cur, 1, 0); continue; } // the night market behind the stall
@@ -411,7 +448,7 @@ export async function buildWorld(scene, q = 'high') {
     // ride the drop and the climb
     const l = levelOf(Math.max(0, Math.floor((st.s + .82) / TILE))); if (l !== to && !(ev.on && ev.i * TILE > st.s + 1)) { from = cur; to = l; rideT = 0; }
     if (rideT < 5) { rideT += dt; const k = clamp(rideT / 1.05, 0, 1), was = cur; cur = to < from ? lerp(from, to, k * k * (1.6 - .6 * k)) : lerp(from, to, ss(0, .75, k)); if (k >= 1) { cur = to; rideT = 9; } }
-    group.position.y = -cur;
+    group.position.y = -cur; if (FINE) walkLamps(st, cur);
     if (ev.on) { ev.w += dt; U.uBare.value.z = clamp(ev.w / .7, .001, 1); }
     if (ev.on && ev.t === 0 && ev.s - .8 - st.s > Math.max(28, 2.75 * (st.speed || 8))) dirty = true; // hold the fall until it is close enough to see, but leave time for the path to settle
     else if (ev.on) { ev.t += dt; U.uShow.value = 1; if (ev.obj) { if (ev.obj.visible && ev.t - dt < ev.len + .1) { ev.mix.update(dt); ev.pose(); } if (st.s > ev.s + 40) ev.obj.visible = false; } dirty = dirty || ev.t < ev.hit + 3.2; if (ev.t > ev.hit + 3.2 && st.s > ev.s + 60) { ev.on = false; U.uBare.value.z = 0; } }

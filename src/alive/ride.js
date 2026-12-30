@@ -4,10 +4,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { buildGlow, buildBoil } from './aura.js'; import { buildAge } from './age.js';
 const url = f => new URL('../../assets/stage3/' + f + '.glb', import.meta.url).href, PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, smooth = (v, a, b) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 const NAMES = ['head', ...Array.from({ length: 12 }, (_, i) => 'link_' + String(i + 1).padStart(2, '0'))], SIZE = .6, GAP = 1.5 * SIZE, AHEAD = 5.4, BACK = .86 * SIZE; // GAP: metres between links. AHEAD: his neck is this far before the chef
 const SWEEP = 48, SPEED = 95;
-export async function createRide({ scene, camera, world, chef, burst, bump, calm = () => false }) {
+export async function createRide({ scene, camera, world, chef, burst, bump, calm = () => false, rubble = null }) {
   const loader = new GLTFLoader(), M = {}, group = new THREE.Group(); group.name = 'ride'; scene.add(group);
   await Promise.all(['dragon_noodle', 'pick_spring', 'headband_a', 'headband_b', 'headband_c', 'mut_barrel_teeth', 'mut_cart_legs', 'mut_pot_head', 'spirit_a', 'spirit_b'].map(async n => { try { const g = (await loader.loadAsync(url(n))).scene; g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } }); M[n] = g; } catch (e) { console.warn('[ride]', n, e?.message || e); } }));
   const ground = s => world?.heightAt ? world.heightAt(s) || 0 : 0, out = { x: 0, y: 0 };
@@ -18,7 +19,7 @@ export async function createRide({ scene, camera, world, chef, burst, bump, calm
   const E = { on: false, t: 0, off: 9, head: 0, x: 0, bite: 0, chew: 0, want: 0, v: 14, end: 0, x1: 0, puff: 0, up: false, ate: 0, q: 0 };
   // stones torn out of the path where he breaks through
   const ROCKS = 26, rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.62, 0).scale(1, .45, .8), new THREE.MeshStandardMaterial({ color: '#8d8177', roughness: .95, flatShading: true }), ROCKS), R = new Float32Array(ROCKS * 8), mat = new THREE.Matrix4(), quat = new THREE.Quaternion(), eul = new THREE.Euler(), vec = new THREE.Vector3(), sc = new THREE.Vector3(); rock.castShadow = true; rock.frustumCulled = false; rock.visible = false; group.add(rock); let rockT = 9;
-  const tear = (x, s) => { for (let i = 0; i < ROCKS; i++) { const a = i / ROCKS * 6.283 + Math.random() * .3, v = 2.4 + Math.random() * 4.5, k = i * 8; R[k] = x + Math.cos(a) * .7; R[k + 1] = .1 + ground(s); R[k + 2] = -s + Math.sin(a) * .7; R[k + 3] = Math.cos(a) * v; R[k + 4] = 6 + Math.random() * 6; R[k + 5] = Math.sin(a) * v - E.v * .45; R[k + 6] = .2 + Math.random() * .42; R[k + 7] = Math.random() * 9; } rockT = 0; rock.visible = true; };
+  const tear = (x, s) => { if (rubble?.burst({ kind: 'path', s, x, vy: 7, n: 26, wild: 5 })) return; for (let i = 0; i < ROCKS; i++) { const a = i / ROCKS * 6.283 + Math.random() * .3, v = 2.4 + Math.random() * 4.5, k = i * 8; R[k] = x + Math.cos(a) * .7; R[k + 1] = .1 + ground(s); R[k + 2] = -s + Math.sin(a) * .7; R[k + 3] = Math.cos(a) * v; R[k + 4] = 6 + Math.random() * 6; R[k + 5] = Math.sin(a) * v - E.v * .45; R[k + 6] = .2 + Math.random() * .42; R[k + 7] = Math.random() * 9; } rockT = 0; rock.visible = true; };
   const break_ = (x, s) => { if (!calm()) tear(x, s); burst('thud', x, .1, s); burst('gold', x, .6, s); burst('petals', x, 1.2, s); burst('dust', x - 1, .1, s); burst('dust', x + 1, .1, s); burst('puff', x, .3, s); bump(1); };
   // The way ahead always wins: before he is drawn, count how many of 21 spots on the path (8 to 23 m on, three lanes) he would hide from the camera.
   // If it is more than FREE of them he swims lower and a little slimmer, just enough (q 0 to 1). tools/watch.js measures the same spots; its limit is 35%, 7 spots.
@@ -81,10 +82,31 @@ void main(){ float x=abs(vU.x*2.-1.), l=vU.y; float hair=n(vec2(vU.x*46.+uS,l*3.
   let twin = null, A = [], B = [], tmat = null, warmed = false;
   if (!chef.stub) { try { twin = clone(chef.object); tmat = new THREE.MeshStandardMaterial({ color: '#7ff4ee', emissive: '#00a5a8', emissiveIntensity: .55, roughness: .5, map: chef.material?.map || null }); const plain = new THREE.MeshStandardMaterial({ color: '#19a9ad', emissive: '#007c80', emissiveIntensity: .5, roughness: .6 }); const src = []; chef.object.traverse(o => src.push(o)); const dst = []; twin.traverse(o => dst.push(o));
     if (src.length === dst.length) for (let i = 1; i < src.length; i++) { A.push(src[i]); B.push(dst[i]); if (dst[i].isMesh) { dst[i].material = src[i].isSkinnedMesh ? tmat : plain; dst[i].frustumCulled = false; dst[i].onBeforeRender = () => {}; } } else twin = null; if (twin) { twin.visible = false; group.add(twin); } } catch (e) { twin = null; console.warn('[ride] twin', e.message); } }
-  let twinK = 0, twinX = 0; const twinStep = (dt, st, sim) => {
-    if (!twin) return; const t = sim.twin, on = !!t?.on; twinK = clamp(twinK + (on ? dt * 4 : -dt * 5), 0, 1); if (!twinK && !warmed) { twin.visible = false; return; } if (on) twinX = t.x; twin.visible = true; if (tmat.map !== chef.material.map) tmat.map = chef.material.map;
-    twin.position.set(twinX, chef.object.position.y, chef.object.position.z); twin.quaternion.copy(chef.object.quaternion); const e = 1 + .25 * Math.sin(twinK * PI); twin.scale.set(twinK, twinK * e, twinK).multiplyScalar(chef.object.scale.x);
-    for (let i = 0; i < A.length; i++) { const a = A[i], b = B[i]; b.visible = a.visible; if (a.matrixAutoUpdate) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); } else b.matrix.copy(a.matrix); }
+  // His height is his OWN: sim.twin.y is where his feet are (0, the ground, while the rules do not say), .air = off the floor, .hop = off it by his own jump.
+  // The pose is copied from the chef, except while the chef is in the air or on the dragon and the twin is not jumping: then the twin keeps running, from a tape of
+  // the chef's last full stride (two steps), kept here all the time. Nothing is made per frame.
+  const FR = 96, tapes = [0, 1].map(() => ({ n: 0, len: 0, t: new Float32Array(FR), q: new Float32Array(FR * A.length * 4), p: new Float32Array(FR * A.length * 3) })); let good = null, rec = tapes[0], recT = 0, side = 0, lap = false;
+  const tape = (dt, st, sim) => {
+    const l = chef.bones?.LeftFoot, r = chef.bones?.RightFoot; if (!twin || !l || !r || dt <= 0) return; if (st.air || sim.dragon?.on || st.action !== 'run' && st.action !== 'walk') { lap = false; side = 0; rec.n = 0; return; }
+    const d = l.matrixWorld.elements[14] - r.matrixWorld.elements[14], up = side < 0 && d > .06; if (d > .06) side = 1; else if (d < -.06) side = -1; recT += dt; // once a stride the left foot passes the right
+    if (up) { if (lap && rec.n > 7 && recT > .25 && recT < 1.4) { rec.len = recT; good = rec; rec = tapes[good === tapes[0] ? 1 : 0]; } rec.n = 0; recT = 0; lap = true; }
+    if (!lap || rec.n >= FR || rec.n && recT - rec.t[rec.n - 1] < .012) { if (rec.n >= FR) lap = false; return; } const n = rec.n++; rec.t[n] = recT; for (let i = 0; i < A.length; i++) if (A[i].matrixAutoUpdate) { A[i].quaternion.toArray(rec.q, (n * A.length + i) * 4); A[i].position.toArray(rec.p, (n * A.length + i) * 3); }
+  };
+  // his own soft shadow, on the path he runs on
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, vertexShader: `varying vec2 vU; void main(){ vU=uv*2.-1.; vec3 transformed=position;
+#include <project_vertex>
+}`, fragmentShader: `varying vec2 vU; uniform float uA; void main(){ float r=length(vU); float a=uA*pow(max(0.,1.-r),1.5); if(a<.004)discard; gl_FragColor=vec4(.02,.05,.07,a); }` })); blob.name = 'twin_shadow'; blob.renderOrder = 4; blob.frustumCulled = false; blob.visible = false; group.add(blob);
+  let twinK = 0, twinX = 0, own = 0, ownT = 0, floor = 0, stand = 0, wasY = 0, tilt = 0, seen = false; const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), UPQ = new THREE.Quaternion();
+  const twinStep = (dt, st, sim) => {
+    if (!twin) return; const t = sim.twin, on = !!t?.on, C = chef.object; if (!st.air && !sim.dragon?.on) floor = st.y; tape(dt, st, sim); twinK = clamp(twinK + (on ? dt * 4 : -dt * 5), 0, 1); if (!twinK && !warmed) { twin.visible = blob.visible = false; seen = false; return; } if (on) twinX = t.x; twin.visible = blob.visible = true; if (tmat.map !== chef.material.map) tmat.map = chef.material.map;
+    const feet = t?.y || 0, hop = t?.hop ?? !!t?.air; if (!seen || !t?.air) stand = feet; else if (!hop) stand = Math.min(stand, feet); const y = Math.min(stand, feet), lift = feet - y; // y: the floor his shadow lies on
+    const busy = !!sim.dragon?.on || !!st.air && !hop, w1 = busy && good ? 1 : 0; own = seen ? clamp(own + (w1 ? dt * 9 : -dt * 9), 0, 1) : w1; if (own === 0) ownT = 0; else ownT += dt; const w = own * own * (3 - 2 * own);
+    twin.position.set(twinX, y + lift + (C.position.y - st.y) * (1 - w), C.position.z + (-st.s - C.position.z) * w); twin.quaternion.copy(C.quaternion); if (w) twin.quaternion.slerp(UPQ, w); const e = 1 + .25 * Math.sin(twinK * PI); twin.scale.set(twinK, twinK * e, twinK).multiplyScalar(C.scale.x);
+    let f = 0, g = 0, u = 0; if (w && good) { const T = ownT % good.len; while (f < good.n - 1 && good.t[f + 1] <= T) f++; g = (f + 1) % good.n; const end = g ? good.t[g] : good.len; u = clamp((T - good.t[f]) / Math.max(.001, end - good.t[f]), 0, 1); }
+    for (let i = 0; i < A.length; i++) { const a = A[i], b = B[i]; b.visible = a.visible; if (!a.matrixAutoUpdate) { b.matrix.copy(a.matrix); continue; } b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale);
+      if (w && good) { const n = A.length, i0 = f * n + i, i1 = g * n + i; q1.fromArray(good.q, i0 * 4); q2.fromArray(good.q, i1 * 4); q1.slerp(q2, u); p1.fromArray(good.p, i0 * 3); p2.fromArray(good.p, i1 * 3); p1.lerp(p2, u); b.quaternion.slerp(q1, w); b.position.lerp(p1, w); } }
+    if (dt > 0) { const go = seen ? clamp(Math.atan2(y - wasY, Math.max(.05, st.speed * dt)), -.6, .6) : 0; tilt += (go - tilt) * (1 - Math.exp(-dt * 16)); wasY = y; } seen = true;
+    const far = 1 / (1 + lift * .9); blob.position.set(twinX, y + .035, -st.s); blob.rotation.x = tilt; blob.scale.set(1.25 * twinK * (.6 + .4 * far), 1, 1.5 * twinK * (.6 + .4 * far)); blob.material.uniforms.uA.value = .62 * twinK * far * (t?.air && !hop ? .5 : 1);
   };
 
   // ---- the spring he leaves behind ----
@@ -102,14 +124,23 @@ void main(){ float x=abs(vU.x*2.-1.), l=vU.y; float hair=n(vec2(vU.x*46.+uS,l*3.
   const bone = chef.bones || {}, turn = (n, x, y, z) => { const o = bone[n]; if (o) { eul.set(x, y, z); quat.setFromEuler(eul); o.quaternion.multiply(quat); } }; let surf = 0;
   function pose(dt, st, sim) { surf += ((sim.dragon?.on ? 1 : 0) - surf) * Math.min(1, dt * 9); if (surf < .01) return; const w = Math.sin(st.time * 5.2), k = surf, l = clamp(st.lean * .05, -.4, .4); turn('Spine', .20 * k, .35 * k, (l + w * .07) * k); chef.object.position.y -= .07 * k; point('LeftArm', 'LeftForeArm', -1, .22 + .3 * w + l, -.1, k); point('LeftForeArm', 'LeftHand', -1, .5 + .3 * w, -.15, k); point('RightArm', 'RightForeArm', 1, .22 - .3 * w - l, .1, k); point('RightForeArm', 'RightHand', 1, .5 - .3 * w, .1, k); point('LeftUpLeg', 'LeftLeg', -.35, -1, -.42, k); point('LeftLeg', 'LeftFoot', -.05, -1, .2, k); point('RightUpLeg', 'RightLeg', .35, -1, -.1, k); point('RightLeg', 'RightFoot', .1, -1, .45, k); }
 
+  // ---- stage 4: he grows older, he boils ---- both light him through one glow
+  const glow = buildGlow({ group, chef }), boil = buildBoil({ group, glow, burst, calm }), age = await buildAge({ group, camera, glow, burst, calm }), head = new THREE.Vector3(), STAGES = ['young', 'adult', 'old']; let phase = '';
+  function lights(dt, st, sim) {
+    const h = bone.Head, b = bone.Hips; if (h) { h.updateWorldMatrix(true, false); head.setFromMatrixPosition(h.matrixWorld); } else head.set(st.x, st.y + 1.55, -st.s); if (b) glow.at.setFromMatrixPosition(b.matrixWorld); else glow.at.set(st.x, st.y + .9, -st.s);
+    const lvl = st.air || sim.dragon?.on ? Math.min(floor, st.y) : st.y; floor = lvl; glow.feet.set(st.x, lvl, -st.s, Math.max(0, st.y - lvl));
+    const s = sim.stage || st.stage; if (s !== phase) { if (phase && sim.mode !== 'title' && STAGES.indexOf(s) > STAGES.indexOf(phase)) age.show(s, st); phase = s; } // a new run starts young without a word
+    head.y += .02; boil.update(dt, st, sim.boil, head, warmed); head.y += .28; age.update(dt, st, head, warmed); glow.update(warmed);
+  }
+
   function update(dt, st, sim) {
-    dragon(dt, st, sim); inkStep(dt); pose(dt, st, sim); twinStep(dt, st, sim);
+    dragon(dt, st, sim); inkStep(dt); pose(dt, st, sim); twinStep(dt, st, sim); lights(dt, st, sim);
     if (rockT < 2) { rockT += dt; for (let i = 0; i < ROCKS; i++) { const k = i * 8, t = rockT, y = R[k + 1] + R[k + 4] * t - 11 * t * t; vec.set(R[k] + R[k + 3] * t, y, R[k + 2] + R[k + 5] * t); eul.set(R[k + 7] + t * 7, t * 4, R[k + 7] * 2 + t * 5); quat.setFromEuler(eul); sc.setScalar(R[k + 6]); rock.setMatrixAt(i, mat.compose(vec, quat, sc)); } rock.instanceMatrix.needsUpdate = true; if (rockT >= 2) rock.visible = false; }
     if (coilT < .7) { coilT += dt; const u = coilT / .7; coil.scale.set(1.5, (.35 + 2.2 * smooth(u, 0, .12) * Math.exp(-u * 2) * (1 + .4 * Math.sin(u * 30))) * (1 - smooth(u, .7, 1)) + .01, 1.5); if (coilT >= .7) coil.visible = false; }
     if (worn) for (const [g, l, r] of tails) if (g.visible) { const w = Math.sin(st.time * 9), f = clamp(st.speed / 18, .1, 1); if (l) l.rotation.set(.75 * f + w * .16, .12, w * .1); if (r) r.rotation.set(.62 * f - w * .18, -.12, w * .12); }
   }
-  return { update, gulp, sweep, lost, spring, headband, models: M, bands, dragon: E, group,
+  return { update, gulp, sweep, lost, spring, headband, models: M, bands, dragon: E, group, age, boil, glow, get twin() { return twin; },
     get riding() { return E.on; },
-    clear() { E.on = false; E.off = 9; D.visible = false; inkT = 9; ink.visible = false; rockT = 9; rock.visible = false; coilT = 9; coil.visible = false; twinK = 0; surf = 0; if (twin) twin.visible = false; for (const q of Q) q.t = -1; for (const g of gone) g.at = -9; },
-    warm(v) { warmed = v; for (const o of [D, ink, rock, coil]) o.visible = v; if (twin) twin.visible = v; } };
+    clear() { E.on = false; E.off = 9; D.visible = false; inkT = 9; ink.visible = false; rockT = 9; rock.visible = false; coilT = 9; coil.visible = false; twinK = 0; surf = 0; own = 0; seen = false; phase = ''; floor = 0; if (twin) twin.visible = false; blob.visible = false; age.clear(); boil.clear(); glow.update(false); for (const q of Q) q.t = -1; for (const g of gone) g.at = -9; },
+    warm(v) { warmed = v; for (const o of [D, ink, rock, coil, blob]) o.visible = v; if (twin) twin.visible = v; } };
 }

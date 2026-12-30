@@ -24,11 +24,12 @@ const SIDE = [
   [[0, 52, 13, 0.176, 2.4, 0.28], [0.30, 74, 7, 0.180, 2.1, 0.25], [0.56, 88, 5, 0.166, 2.2, 0.22], [0.80, 66, 9, 0.172, 2.2, 0.26], [1, 56, 12, 0.178, 2.3, 0.28]],
 ];
 export const SIDE_FOV = 37;
+const MOST = 0.21, AHEAD = 1.6, BACK = 0.35; // side view, screen lying down: the most of the picture height he may fill (the test allows 22%), the seconds of path in the picture (the test asks 1.4), and how fast it steps back for those
 const CHEF = 1.76;
 // wide = a screen lying down, tall = a phone held upright. A narrow picture sees little to its side, so there the camera comes close and low behind his
 // shoulder with a taller lens instead of backing out into the wood. big = times his size in SIDE, low = the least it may turn (degrees), see = seconds of path,
 // x = how long the camera takes to follow him across the path, deep = how far back a deck it allows for, left = times his place across the picture.
-const WIDE = { fov: SIDE_FOV, big: 1.07, low: 48, see: 1.7, x: 0.1, deep: 2.3, left: 1 }, TALL = { fov: 64, big: 1, low: 17, see: 1.45, x: 0.03, deep: 4.6, left: 0.9 };
+const WIDE = { fov: SIDE_FOV, big: 1.24, low: 46, see: 1.5, x: 0.17, deep: 2.3, left: 0.85 }, TALL = { fov: 64, big: 1, low: 17, see: 1.45, x: 0.03, deep: 4.6, left: 0.9 };
 class Follow { // critically damped, the same at any frame rate
   constructor() { this.v = 0; this.d = 0; }
   to(to, time, dt) { const w = 2 / time, e = Math.exp(-w * dt), c = this.v - to, t = (this.d + w * c) * dt; this.d = (this.d - w * t) * e; this.v = to + (c + t) * e; return this.v; }
@@ -44,9 +45,18 @@ export function createCamera(aspect) {
   const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion:reduce)').matches, mix = (a, b, k) => a + (b - a) * k;
   const upright = wide => MathUtils.clamp(2 * Math.atan(Math.tan(wide * RAD / 2) / Math.max(0.4, camera.aspect)) / RAD, 40, 95), lens = v => { if (Math.abs(camera.fov - v) > 0.004) { camera.fov = v; camera.updateProjectionMatrix(); } };
   let TV = 0, big = 1, low = 0, see = 0, tall = 0; const fit = () => { const k = tall = sat((1.25 - camera.aspect) / 0.5); TV = Math.tan(mix(WIDE.fov, TALL.fov, k) * RAD / 2); big = mix(WIDE.big, TALL.big, k); low = mix(WIDE.low, TALL.low, k) * RAD; see = mix(WIDE.see, TALL.see, k); };
+  // Never closer than this allows, worked out in the picture itself with the storey and the deck he is on or about to land on: he fills no more than MOST of its height, and the
+  // middle of the path is in it AHEAD seconds before he gets there; from a high storey the path below stays in it too, until it is 0.6 s away (very wide screens).
+  const softMax = (a, b) => (a + b + Math.sqrt((a - b) * (a - b) + 0.1)) / 2;
+  const room = (d, st, sim, th, m) => {
+    const y = f.yaw.v, p = f.pitch.v, c = Math.cos(y), n = Math.sin(y), cp = Math.cos(p), sp = Math.sin(p), l = lead(y, 1, th, m), fl = st.floor || 0, dy = f.lift.v + fl * 0.52, dx = sim.tx, near = 1 - c * cp * l, v = Math.max(8, st.speed), a = AHEAD * v, b = 0.6 * v;
+    const size = (CHEF * cp / (2 * TV * MOST) + sp * (fl + 0.88 - dy)) / near, path = (n * a - c * dx + th * (-n * cp * dx + sp * (0.6 - dy) - c * cp * a)) / (th * near + n * l);
+    const below = (-n * sp * dx - cp * (0.6 - dy) - c * sp * b + TV * (-n * cp * dx + sp * (0.6 - dy) - c * cp * b)) / (TV * near - c * sp * l);
+    return mix(softMax(softMax(softMax(d, size), path), below), d, tall);
+  };
   const aimSide = (dt, st, sim) => {
     const i = Math.floor(st.s / 24), a = sim.sideOf(i); if (was === 0) table = Math.max(0, a) % SIDE.length;
-    const T = SIDE[table], u = a >= 0 ? sat((st.s / 24 - a) / sim.sideLen(a)) : 1; let n = 0; while (n < T.length - 2 && u > T[n + 1][0]) n++; const A = T[n], B = T[n + 1], q = ease((u - A[0]) / (B[0] - A[0])); for (let j = 1; j < 6; j++) sh[j] = mix(A[j], B[j], q); sh[5] *= mix(WIDE.left, TALL.left, tall);
+    const T = SIDE[table], u = a >= 0 ? sat((st.s / 24 - a) / sim.sideLen(a)) : 1; let n = 0; while (n < T.length - 2 && u > T[n + 1][0]) n++; const A = T[n], B = T[n + 1], q = ease((u - A[0]) / (B[0] - A[0])); for (let j = 1; j < 6; j++) sh[j] = mix(A[j], B[j], q); sh[5] *= mix(WIDE.left, TALL.left, tall); sh[3] = mix(sh[3], 0.176, 0.8 * (1 - tall)); // on a wide screen he stays nearly the same size all the way
     const th = TV * camera.aspect, m = 1 - 2 * sh[5], need = see * Math.max(st.speed, sim.speed) + 0.6; let yaw = sh[1] * RAD, d = CHEF / (2 * TV * sh[3] * big) * (Math.sin(yaw) + m * th * Math.cos(yaw)) / Math.sin(yaw); // from him, not from the point it looks at
     // the faster he runs, the more the camera stays behind him, then steps back: the way ahead is always in the picture
     // on a deck he is further back than what stands on the path, and that leaves the picture first. Upright he turns further than the edge of the picture: then the camera must stand beside the path
@@ -55,7 +65,7 @@ export function createCamera(aspect) {
     if (was === 0) { f.yaw.set(yaw); f.pitch.set(sh[2] * RAD); f.dist.set(d); f.lift.set(sh[4]); f.place.set(sh[5]); f.y.set(0); f.x.set(0); }
     if (st.air) { const e = Math.exp(-14 * dt); f.yaw.d *= e; f.pitch.d *= e; f.yaw.to(f.yaw.v, 1.3, dt); f.pitch.to(f.pitch.v, 1.3, dt); } // held still in the air: a jump slides the picture, never turns it
     else { f.yaw.to(yaw, 1.3, dt); f.pitch.to(sh[2] * RAD, 1.3, dt); }
-    f.dist.to(d, 1.4, dt); f.lift.to(sh[4], 1.2, dt); f.place.to(sh[5], 1.4, dt); f.y.to((st.floor || 0) * 0.52 + (st.y - (st.floor || 0)) * 0.2, 0.34, dt); f.x.to(mix(sim.tx, st.x, tall), mix(WIDE.x, TALL.x, tall), dt); // he may be three storeys up: the picture follows the floor he is on, or is about to land on
+    d = room(d, st, sim, th, 1 - 2 * f.place.v); f.dist.to(d, d > f.dist.v ? mix(BACK, 1.4, tall) : 1.4, dt); /* back quickly, in slowly */ f.lift.to(sh[4], 1.2, dt); f.place.to(sh[5], 1.4, dt); f.y.to((st.floor || 0) * 0.52 + (st.y - (st.floor || 0)) * 0.2, 0.34, dt); f.x.to(mix(sim.tx, st.x, tall), mix(WIDE.x, TALL.x, tall), dt); // he may be three storeys up: the picture follows the floor he is on, or is about to land on
   };
   const place = st => {
     fit();

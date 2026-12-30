@@ -1,0 +1,27 @@
+{
+ "_note": {
+  "status": "measured: true means taken from the finished mesh; others planned"
+ },
+ "hunted": {
+  "w": 12.046,
+  "h": 2.264,
+  "d": 2.918,
+  "gap": 0,
+  "nodes": [
+   "p_plank",
+   "p_stick",
+   "p_stave",
+   "p_cane",
+   "p_stone",
+   "p_shard",
+   "p_fish",
+   "p_cabbage",
+   "p_hoop",
+   "g_head",
+   "g_noren",
+   "g_back",
+   "g_lamp"
+  ],
+  "measured": true
+ }
+}

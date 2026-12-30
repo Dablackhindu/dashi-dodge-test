@@ -1,5 +1,6 @@
 // Dashi Dodge: sound. initAudio(bus) -> {start(), update(dt,state), setMuted(b)}.
 // Nothing is played until a key has been pressed: the player is built silent and suspended, so that press is answered at once. Assets are built by tools/audio_build.py, audio_calls.py, audio_extra.py and audio_stage3.py, in that order.
+import { stage4 } from './audio_stage4.js';
 const DIR = new URL('../assets/audio/', import.meta.url);
 
 // the nine music loops are the same length, start on the same sample and are only ever faded
@@ -96,7 +97,7 @@ export function initAudio(bus, opts = {}) {
     if (opts.context || typeof OfflineAudioContext === 'undefined') return;
     buf.bell_deep = cast(3.6, 98); buf.bell_toll = cast(1.5, 131);
     const off = new OfflineAudioContext(2, 48000, 48000);
-    await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await off.decodeAudioData(bytes[n].slice(0)); }));
+    await Promise.all(Object.keys(bytes).map(async n => { try { buf[n] ||= await off.decodeAudioData(bytes[n].slice(0)); } catch (e) { warn(n, e); } })); // one bad file must not silence the rest
   }).catch(warn);
 
   function boot() {
@@ -107,11 +108,11 @@ export function initAudio(bus, opts = {}) {
       graph();
     } catch (e) { warn(e); return (booting = Promise.resolve()); }
     booting = unpacked.then(async () => {
-      await Promise.all(Object.keys(bytes).map(async n => { buf[n] ||= await ctx.decodeAudioData(bytes[n].slice(0)); }));
+      await Promise.all(Object.keys(bytes).map(async n => { try { buf[n] ||= await ctx.decodeAudioData(bytes[n].slice(0)); } catch (e) { warn(n, e); } }));
       const when = ctx.currentTime + (opts.context ? 0 : .1);
-      for (const n of MUSIC) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
+      for (const n of MUSIC) { layer[n] = gain(0, music); if (buf[n]) loopSource(n, layer[n], when); }
       for (const n of [...BOSS_MUSIC, 'm_dragon']) if (buf[n]) { layer[n] = gain(0, music); loopSource(n, layer[n], when); }
-      for (const n of BEDS) { layer[n] = gain(0, amb); loopSource(n, layer[n], when); }
+      for (const n of BEDS) { layer[n] = gain(0, amb); if (buf[n]) loopSource(n, layer[n], when); }
       ready = true; mix(true);
     }).catch(warn);
     return booting;
@@ -390,6 +391,7 @@ export function initAudio(bus, opts = {}) {
     summary() { play('summary', .8); },
     restart() { noDragon(); tension = false; boss = ''; now.streak = 0; endGrace(); play('restart', .85); },
   };
+  const s4 = stage4(on, { play, sound, dip, ramp, gain, drum, shout, stop, loopSource, buf, now, BIGS, LONGS, get ctx() { return ctx; }, get duck() { return duck; }, get ambDuck() { return ambDuck; } }); // before the bus is listened to
   for (const type in on) bus.addEventListener(type, e => {
     if (!ready || (!opts.context && ctx.state !== 'running')) return;
     try { on[type](e.detail || {}); } catch (err) { warn(err); }
@@ -418,7 +420,7 @@ export function initAudio(bus, opts = {}) {
     if (hushed && m !== undefined && m !== 'grace' && m !== 'summary') endGrace();   // left for the title without a restart
     const p = m === 'pause';
     if (p !== paused) { paused = p; ramp(master.gain, p ? .35 : 1, .12); }
-    mix(false);
+    s4.update(dt, state); mix(false);
   }
 
   return {

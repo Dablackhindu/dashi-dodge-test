@@ -37,9 +37,14 @@ export function createBell(cv, marker, edge, toll = () => {}) {
   const roll = (px, py, s) => { // lightning that jumps off the rim: a new crooked line about 18 times a second
     for (let a = 0; a < ARCS; a++) { const q = -0.4 + Math.random() * (Math.PI + 0.8), r0 = 50 * s, r1 = r0 + (45 + Math.random() * 75) * (0.6 + s * 0.4); for (let j = 0; j < PTS; j++) { const t = j / (PTS - 1), r = lerp(r0, r1, t), w = (Math.random() - 0.5) * 30 * t; arcs[(a * PTS + j) * 2] = px + Math.cos(q) * r - Math.sin(q) * w; arcs[(a * PTS + j) * 2 + 1] = py + Math.sin(q) * r * 0.8 + Math.cos(q) * w; } }
   };
+  // FULL BOIL (sim.boil): a plate under the swinging bell says what a Pathbreaker pays now. It hangs still, so it can be read. Painted again only when the number moves.
+  const plate = sheet(600, 232, () => {}), pc = plate.getContext('2d'), TOP = 110; let paid = -1, plateK = 0;
+  const price = v => { if (v === paid) return; paid = v; const most = v >= TOP; pc.setTransform(1, 0, 0, 1, 0, 0); pc.clearRect(0, 0, 600, 232); pc.lineJoin = 'round'; pc.fillStyle = '#2b2030'; pc.beginPath(); pc.roundRect(6, 6, 588, 220, 54); pc.fill(); pc.fillStyle = most ? '#ffc93f' : '#fdf4e3'; pc.beginPath(); pc.roundRect(20, 20, 560, 192, 42); pc.fill();
+    pc.fillStyle = '#2b2030'; pc.textBaseline = 'middle'; pc.textAlign = 'left'; pc.font = '700 62px "Dashi Text",sans-serif'; pc.fillText(most ? 'TOP' : 'PAYS', 48, 92); pc.fillText(most ? 'PAY' : 'NOW', 48, 152); pc.beginPath(); pc.arc(268, 116, 52, 0, TAU); pc.fill(); pc.fillStyle = '#ffc531'; pc.beginPath(); pc.arc(268, 116, 41, 0, TAU); pc.fill(); pc.fillStyle = '#b87412'; pc.fillRect(260, 92, 16, 48);
+    pc.font = '400 170px "Dashi Display","Dashi Text",sans-serif'; pc.textAlign = 'center'; pc.lineWidth = 26; pc.strokeStyle = '#2b2030'; pc.fillStyle = most ? '#fff' : '#ffd95e'; pc.strokeText(v, 450, 122); pc.fillText(v, 450, 122); };
   const api = {
     state: st, W, H,
-    letters() { S.keys = { keys: key('E'), pad: key('Y'), touch: key('tap') }; S.gold = { keys: key('E', 1), pad: key('Y', 1), touch: key('tap', 1) }; mkFor = ''; idle = false; }, // painted again once the font is there
+    letters() { S.keys = { keys: key('E'), pad: key('Y'), touch: key('tap') }; S.gold = { keys: key('E', 1), pad: key('Y', 1), touch: key('tap', 1) }; mkFor = ''; paid = -1; idle = false; }, // painted again once the font is there
     full() { st.slam = 0; st.wild = 0; st.slams++; mk = 0; beat = 1; if (!st.calm) { wave(1.5); for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, v = 160 + Math.random() * 300; spark(BIG[0], BIG[1] + 80, Math.cos(a) * v, Math.sin(a) * v - 60, 0.5 + Math.random() * 0.5, 0.5); } } },
     fire() { st.burst = 0; st.bursts++; st.wild = 0; st.slam = 9; for (let i = 0; i < SH; i++) { const o = i * 6, x = (i % 4 - 1.5) * 24, y = ((i >> 2) - 1.5) * 24, v = st.calm ? 1.6 : 5 + Math.random() * 3; shard[o] = 0; shard[o + 1] = 0; shard[o + 2] = x * v; shard[o + 3] = y * v - (st.calm ? 20 : 150); shard[o + 4] = (Math.random() - 0.5) * (st.calm ? 1 : 11); shard[o + 5] = 0; } if (!st.calm) { wave(1.7); for (let i = 0; i < 40; i++) { const a = Math.random() * TAU, v = 120 + Math.random() * 420; spark(BIG[0], BIG[1] + 85, Math.cos(a) * v, Math.sin(a) * v, 0.4 + Math.random() * 0.6, 0.6); } } },
     reset() { st.burst = st.slam = 9; st.wild = st.held = 0; was = shown = beat = big = mk = 0; kick = glint = 9; P.fill(0); ring.fill(9); idle = false; },
@@ -60,9 +65,9 @@ export function createBell(cv, marker, edge, toll = () => {}) {
       if (ready) mk += dt; const c8 = mk % 8, on = ready && c8 > 1.2 && c8 < 4.2; st.marker = clamp(st.marker + (on ? dt : -dt) * 5, 0, 1); st.edge = ready ? (st.calm ? 0.4 : clamp(0.16 + beat * (0.5 + 0.34 * go), 0, 1)) : st.phase === 'slam' ? 0.9 * (1 - st.slam / 0.75) : 0;
       for (let i = 0; i < N; i++) { const o = i * 6; if (P[o + 4] > 0) { P[o + 4] -= dt; P[o] += P[o + 2] * dt; P[o + 1] += P[o + 3] * dt; P[o + 3] += 620 * dt; } } for (let i = 0; i < RINGS; i++) ring[i * 2] += dt;
       if (st.burst < 0.9) for (let i = 0; i < SH; i++) { const o = i * 6; shard[o] += shard[o + 2] * dt; shard[o + 1] += shard[o + 3] * dt; shard[o + 3] += 700 * dt; shard[o + 5] += shard[o + 4] * dt; }
-      if (!draw) return;
+      const boil = full && !!sim.boil?.on; plateK = clamp(plateK + (boil ? dt : -dt) * 6, 0, 1); if (!draw) return;
       const e = Math.round(st.edge * 40), mm = Math.round(st.marker * (st.calm ? 1 : 0.82 + beat * 0.18) * 40); if (e !== eOld) { eOld = e; edge.style.opacity = OP[e]; } if (mm !== mOld) { mOld = mm; marker.style.opacity = OP[mm]; } if (mm) drawMarker(d);
-      const still = st.phase === 'fill' && kick > 1.4 && glint > 0.7 && v < 0.8 && shown === v && st.burst > 1.6 && big < 0.004; if (still && idle) return; idle = still;
+      const still = !plateK && st.phase === 'fill' && kick > 1.4 && glint > 0.7 && v < 0.8 && shown === v && st.burst > 1.6 && big < 0.004; if (still && idle) return; idle = still;
       // ---- paint ----
       c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, cv.width, cv.height);
       const shake = full && !st.calm ? (0.6 + go * 3.4) * loose : 0, x = lerp(REST[0], BIG[0], big) + (Math.random() - 0.5) * shake, y = lerp(REST[1], BIG[1], big) + (Math.random() - 0.5) * shake, sn = Math.sin(ang), cs = Math.cos(ang), mx = x - sn * 48 * s, my = y + cs * 48 * s, room = Math.min(mx, my) / 130; // room: a glow never reaches the edge of its canvas
@@ -79,6 +84,7 @@ export function createBell(cv, marker, edge, toll = () => {}) {
       c.setTransform(k, 0, 0, k, 0, 0); c.globalCompositeOperation = 'lighter'; c.globalCompositeOperation = 'source-over'; c.strokeStyle = '#ffb52e'; for (let i = 0; i < RINGS; i++) { const t = ring[i * 2] / 0.7; if (t < 1) { c.globalAlpha = (1 - t) * (1 - t) * 0.8; c.lineWidth = 2 + 7 * (1 - t); c.beginPath(); c.arc(BIG[0], BIG[1] + 82, 60 + (1 - (1 - t) * (1 - t)) * 100 * Math.min(1.15, ring[i * 2 + 1]), 0, TAU); c.stroke(); } }
       c.globalCompositeOperation = 'lighter'; for (let i = 0; i < N; i++) { const o = i * 6, l = P[o + 4]; if (l > 0) put(S.dot, P[o], P[o + 1], P[o + 5] * (0.4 + Math.min(1, l * 2) * 0.6), 0, Math.min(1, l * 3)); }
       c.globalCompositeOperation = 'source-over'; if (full && st.burst > 0.9) { const h = st.held, a = clamp(st.slam / 0.3, 0, 1); if (h < 0.98 || st.want) put(st.want ? S.gold[d] : S.keys[d], lerp(66, 214, h), lerp(306, 336, h) + (st.want ? 4 : 0), (0.4 + beat * 0.07 * loose) * lerp(1, 0.72, h), 0, a * (st.want ? 1 : 1 - h)); if (h > 0.02) put(S.lock, x, y + 62 * s, 0.52, 0, h); }
+      if (boil) price(Math.floor(sim.boil.worth || 20)); if (plateK > 0 && st.burst > 0.9) put(plate, 268, 352, 0.36 * (0.6 + 0.4 * plateK), 0, plateK);
       c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
     },
   };

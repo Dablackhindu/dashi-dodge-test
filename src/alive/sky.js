@@ -1,6 +1,6 @@
 // Sky, sun, soft cloud, and six ranges of wooded hills with mist lying between them. One full-screen pass, drawn last.
 import * as THREE from 'three';
-import { U, mesh, instanced, quad, rng, fx, HAZE, WIND } from './shared.js';
+import { U, FINE, mesh, instanced, quad, rng, fx, HAZE, WIND } from './shared.js';
 const VERT = 'varying vec3 vRay; uniform mat4 uInvP,uCamW; void main(){ vec4 v=uInvP*vec4(position.xy,1.,1.); vRay=mat3(uCamW)*(v.xyz/v.w); gl_Position=vec4(position.xy,1.,1.); }';
 const FRAG = /* glsl */`
 precision highp float; varying vec3 vRay; uniform sampler2D uMap; uniform float uT,uSeason,uNight,uRavine; uniform vec3 uEye;
@@ -27,7 +27,7 @@ void main(){
     w=mix(w,uHaze*1.06+uGlow*(.32*s*s+.45*pow(s,9.)),smoothstep(.0,.075+.02*f,d)*(.62+.3*texture2D(uMap,vec2(x*.4+uT*.0012,f*.3)).g)); // mist in the valleys
     c=mix(c,w,smoothstep(0.,.0016,d)); break; }
   if(rd.y<0.) c=mix(c,uHaze+uGlow*(.3*s*s+.45*pow(s,9.)),smoothstep(0.,-.05,rd.y));
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c,${FINE ? '0.' : '1.'});
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -48,7 +48,7 @@ export function buildSky({ group, q }) {
       #include <project_vertex>
     }`, `
     varying vec2 vU; varying float vA,vS; uniform vec3 uGlow; uniform float uT,uNight; uniform sampler2D uMap;
-    void main(){ float s=1.-abs(vU.x); s=s*s*(3.-2.*s); float n=texture2D(uMap,vec2(vU.x*.10+vS*3.+uT*.003,vU.y*.03+vS)).r; float a=s*smoothstep(.2,.75,n)*smoothstep(0.,.14,vU.y)*(1.-smoothstep(.45,1.,vU.y))*vA*mix(.15,.08,uNight); gl_FragColor=vec4(uGlow*a,1.); }`, { blending: THREE.AdditiveBlending }), 940, 'shafts');
+    void main(){ float s=1.-abs(vU.x); s=s*s*(3.-2.*s); float n=texture2D(uMap,vec2(vU.x*.10+vS*3.+uT*.003,vU.y*.03+vS)).r; float a=s*smoothstep(.2,.75,n)*smoothstep(0.,.14,vU.y)*(1.-smoothstep(.45,1.,vU.y))*vA*mix(.15,.08,uNight); gl_FragColor=vec4(uGlow*a,${FINE ? '0.' : '1.'}); }`, { blending: THREE.AdditiveBlending, premultipliedAlpha: FINE }), 940, 'shafts');
 
   // birds: loose lines far over the hills
   const bird = new THREE.BufferGeometry(), V = [], F = []; for (const s of [-1, 1]) for (const v of [[0, 0, .22], [0, 0, -.2], [s * .55, 0, .2], [0, 0, -.2], [s * .55, 0, -.1], [s * .55, 0, .2], [s * .55, 0, .2], [s * .55, 0, -.1], [s * 1.25, 0, -.18]]) { V.push(...v); F.push(Math.abs(v[0])); }

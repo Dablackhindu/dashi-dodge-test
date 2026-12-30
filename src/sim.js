@@ -2,6 +2,7 @@
 // Ported from the Unreal code (DashiRunCharacter, RunState, Score, Shrine, Gauntlet, Track subsystems).
 import { Plan, newTilePlan, KINDS, TILE, LANE, LOW, HIGH, BLOCK, SLIP, RUN, GAUNTLETS, BOSS_ON, LOOP, loopAt, highAt, highStep, breakAt, gauntletAt, bossGateAt, shrineAt, sideStart, sideOut, SIDE_LEN, SWING, SENDERS, speedAt, worstSpeed, clamp, ramp } from './plan.js';
 import { Boss, BOSSES, BOSS_TOPS } from './boss.js'; export { bossGap } from './boss.js';
+import { Bets, BOIL } from './bets.js'; export { BOIL, BETS, OFFERS, CAP, Bets } from './bets.js';
 import { PLATS, TIER_Y, TIER_X, BOUNCE, PAD, ROOF, topAt, depthAt } from './tiers.js';
 import { Cook, NUM } from './cook.js'; import { Skills, SKILLS, SLOTS, TOP, CUT, WARM } from './skills.js'; import { Powers, POWERS, BAG, springJump } from './powers.js'; import { Ride, RIDE } from './ride.js';
 export { SKILLS, STYLES, lineOf } from './skills.js'; export { DISHES } from './cook.js'; export { Ride, RIDE } from './ride.js';
@@ -21,7 +22,7 @@ export const NEAR = { xp: 10, streak: 5, late: 0.45 * MOVE.air, spare: 0.45, met
 // How long each power lasts is in powers.js; how many can stack is here
 export const POWER = {}; for (const k in POWERS) POWER[k] = { ...POWERS[k], max: k === 'magnet' ? 3 : 1 };
 const P = Object.keys(POWER);
-export const XP = { first: 30, more: 60, steep: 40 }; // a stronger skill at a shrine costs 30, then 130, 310, 570
+export const XP = { first: 30, more: 50, steep: 10 }; // a stronger skill at a shrine costs 30, then 90, 170, 270, 390, 530 (stage 3: 30, 130, 310, 570, 910, 1330)
 export const xpCost = paid => XP.first + XP.more * paid + XP.steep * paid * paid;
 export const KEY = { bounce: 5, near: 6, hold: 3 }; // a hard lift takes him this long after a bounce; two close calls within 6 s open it for 3 s; a dash always does
 const AHEAD = 6, BEHIND = 2; export const TILES = AHEAD + BEHIND + 1;
@@ -35,6 +36,7 @@ Object.assign(TOPS, BOSS_TOPS);
 export const SEND = { seen: 4.4, wind: 3.2, air: 2.2, down: 1.2 };
 export const STAND = 5.4; // how far from the middle they stand: clear of his widest lane, in front of the lanterns
 export const CHANNEL = 4.75, CARRY = 4.3; // where the ravine water runs beside the stepping stones; where the porter waits
+export const TWIN = { half: 1.1, near: 0.35 }; // half the width of a side deck for the twin; how near in height two floors count as the same level
 export const LANDING = 1.6; // longest time a landing may play on
 export const ROLL = 0.75; // seconds of clear ground the flip's roll needs after landing
 const WINDOW = 4; // the ravine's side stretch begins four tiles in
@@ -89,34 +91,35 @@ export class Sim {
   // on(type, extra) hears every event; give() and back() let the picture attach and release models
   constructor(on = () => {}, give = () => {}, back = () => {}) {
     this.on = on; this.give = give; this.back = back; this.b = new Body(); this.plan = new Plan(1); this.tp = newTilePlan();
-    this.obs = list(90, () => ({ kind: '', type: 0, s: 0, x: 0, lane: 0, old: false, hit: false, passed: false, fade: 1, going: false, clr: 9, seen: false, side: false, tier: 0, y: 0, wide: false, by: null, obj: null }));
+    this.obs = list(90, () => ({ kind: '', type: 0, s: 0, x: 0, lane: 0, old: false, hit: false, passed: false, fade: 1, going: false, clr: 9, seen: false, side: false, tier: 0, y: 0, wide: false, by: null, veil: 0, obj: null }));
     this.plats = list(48, () => ({ kind: '', s: 0, len: 0, x: 0, x1: 0, y: 0, y1: 0, tier: 0, t: -1, gone: false, dip: 0, fall: 0, bounce: false, ride: false, ds: 0, up: 0, seed: 0, hard: false, ha: 0, hb: 0, back: false, shut: false, hw: 0, flat: 0, plate: 0, obj: null })); this.actors = list(6, () => ({ who: '', act: '', kind: '', phase: 0, t: 0, tta: 99, side: 1, x: 0, y: 0, s: 0, at: 0, ox: 0, oy: 0, o: null, seed: 0, dodged: false, obj: null }));
     this.coins = list(150, () => ({ kind: 'coin_dashi', s: 0, x: 0, y: 0, pull: 0, obj: null }));
     this.picks = list(8, () => ({ kind: '', s: 0, x: 0, y: 0, obj: null }));
     this.marks = list(8, () => ({ kind: '', s: 0, x: 0, y: 0, k: 0, obj: null })); // shrines and gates
     this.tiles = Array.from({ length: TILES }, () => ({ kind: '', s: 0, index: -1, feature: '', view: '' }));
     this.powers = {}; for (const k of P) this.powers[k] = { on: false, t: 0, full: 1, n: 0 };
-    this.cook = new Cook(); this.sk = new Skills(); this.pw = new Powers(); this.up = {}; this.dragon = new Ride(); this.twin = { on: false, t: 0, lane: 0, x: 0 }; this.zoneA = this.zoneB = -1;
+    this.cook = new Cook(); this.sk = new Skills(); this.pw = new Powers(); this.up = {}; this.dragon = new Ride(); this.twin = { on: false, t: 0, lane: 0, x: 0, y: 0, air: false, vy: 0, cap: 0, deck: null, last: null, g: 0, hop: false }; this.zoneA = this.zoneB = -1;
     this.vaultAt = { s: 0, top: 0, depth: 0, kind: '', old: false, safe: false }; this.vault = null;
     this.high = { on: false, k: 0, view: '', a: 0, b: 0 }; this.journey = { k: 0, next: 0, beaten: [false, false, false], loop: 0, lantern: 0 }; this.brk = { kind: '', s: 0, x: 0, ready: 0, near: 0 }; this.brkOn = false; this.brkS = -1; this.lap = 0;
     this.shrine = { open: false, t: 0, full: 5, offers: ['', ''], levels: [0, 0], replaces: ['', ''], from: ['', '', ''], n: 0, sel: 0, strong: false, dish: '', note: '' };
+    this.bets = false; this.stakes = new Bets(this); this.boil = this.stakes.boil; this.bet = this.stakes.bet; this.hunter = this.stakes.hunter; // stage 4: asleep until bets is true
     this.boss = new Boss({ add: (kind, lane, s) => { if (!(this.quiet > 0)) this.addOb(kind, lane, s); }, wipe: (a, b) => this.wipe(a, b), on: (n, d) => this.on(n, d) }); this.reset(1, false, 'title');
   }
   empty(p) { while (p.live.length) { this.back(p.live[p.live.length - 1]); drop(p, p.live.length - 1); } }
   reset(seed, auto = false, mode = 'run', { gate = 0 } = {}) { // in place: the world is never torn down, everything goes back to its pool
     this.boss.stop(); this.empty(this.obs); this.empty(this.coins); this.empty(this.picks); this.empty(this.marks); this.empty(this.plats); this.empty(this.actors);
     this.mode = mode; this.seed = seed; this.plan.reset(seed); this.b.reset(); for (const t of this.tiles) t.index = -1; for (const k of P) { this.powers[k].on = false; this.powers[k].t = this.powers[k].n = 0; }
-    const up = mode === 'run' ? this.up : {}; this.cook.reset(seed, gate ? 0 : up.basket, up.grip); this.sk.reset(seed, up.friend, up.cat); this.pw.reset(seed, up.dragon); this.dragon.on = this.twin.on = false; this.zoneA = this.zoneB = -1; this.xpPaid = 0; this.wasUp = false; this.moveS = this.slamT = -99; this.moveL = 0;
+    const up = mode === 'run' ? this.up : {}; this.mend = up.apron > 2; this.cook.reset(seed, gate ? 0 : up.basket, up.grip); this.sk.reset(seed, up.friend, up.cat); this.pw.reset(seed, up.dragon); this.dragon.on = this.twin.on = false; this.twin.deck = this.twin.last = null; this.stoodY = 0; this.zoneA = this.zoneB = -1; this.xpPaid = 0; this.wasUp = false; this.moveS = this.slamT = -99; this.moveL = 0;
     this.s = this.ps = 0; this.px = this.py = 0; this.t = this.pt = 0; this.age = AGE.start; this.deaths = 0; this.hits = 0; this.stage = 'young'; this.want = 'young'; this.gate = null; this.daytime = 0;
     this.score = this.xp = this.coinsGot = 0; this.meter = up.bell || 0; this.asked = false; this.askT = 0; this.part = null; this.cedarA = -1; this.streak = this.near = this.payouts = 0; this.inv = 0; this.nextTile = 0; this.tile = -99; this.inG = -1; this.clean = false; this.route = 'corridor'; this.from = this.to = -1; this.hole = { from: 1e9, to: 1e9, skip0: 0, skip1: 0 }; this.dx = this.px2 = this.tx = 0; this.floor = 0; this.goal = null; this.stolen = 0; this.quiet = 0; this.side = false; this.turn = 0; this.waiting = false; this.ravSide = -1;
     this.graceT = 0; this.left = 0; this.held = false; this.auto = auto; this.watch = auto ? AGE.zombie : 0; this.speed = this.entry = RUN.v0; this.ease = 1; this.shrine.open = false; this.hitT = 0; this.stumble = 0;
     this.clip = 'run'; this.clipT = 0; this.vault = null; this.jumps = 0; this.landT = 99; this.landing = false; this.recover = 0; this.tookS = -99; this.slidS = -99; this.dir = 0; this.ev = { on: false, s: 0, t: 0, leapt: false };
     this.high.on = false; this.high.k = 0; this.brkOn = false; this.brkS = -1; this.keyT = this.nearT = -99; this.lap = 0; const J = this.journey; J.k = J.next = J.loop = J.lantern = 0; for (let k = 0; k < 3; k++) J.beaten[k] = k < gate;
     if (gate) { const g = GAUNTLETS[gate - 1], i = g.start + g.len; this.s = this.ps = i * TILE + 2; this.nextTile = i - 1; this.age = AGE.start + 10 * gate; this.stage = this.want = stageOf(this.age); this.daytime = gate; this.plan.row = 3; this.plan.lastS = this.s + 26; this.plan.clearA = i; this.plan.clearB = i + 1; J.next = gate; }
-    this.s0 = this.s; // where this run began: a gate's head start is not distance he ran
+    this.stakes.reset(seed); this.s0 = this.s; // where this run began: a gate's head start is not distance he ran
     this.refresh();
   }
-  start(seed, opt) { this.reset(seed, false, 'run', opt); this.on('restart'); if (this.up.apron) this.power('shield'); }
+  start(seed, opt) { this.reset(seed, false, 'run', opt); this.on('restart'); if (this.up.apron) this.power('shield'); if (this.up.magnet) this.power('magnet'); }
   tileKind(i) { const r = this.from >= 0 && i >= this.from && i < this.to, v = (Math.imul(i + 7, 0x9E3779B1) ^ this.seed) >>> 9; return r ? (v % 2 ? 'tile_ravine_b' : 'tile_ravine_a') : v % 5 < 2 ? 'tile_steps_a' : v % 5 < 4 ? 'tile_steps_b' : 'tile_steps_c'; }
   // ---- side-on stretches ----
   // The programme (gauntlets, shrines, gates, side stretches) is put on hold by a detour and carries on where it stopped.
@@ -159,7 +162,7 @@ export class Sim {
   }
   addOb(kind, lane, s, side = false, tier = 0, by = '') { if (s > this.zoneA && s < this.zoneB || tier && this.overSky(s, tier === 3 ? ROOF : TIER_Y[tier])) return null; // where he is set down, and what stood on a roof that is gone
     if (by && KINDS[kind].move && !this.canSend(s)) return null; // nobody there in time to bring it: then it does not come at all
-    if (kind === 'leaf_heap' && this.age >= AGE.old) kind = 'snow_slump'; const o = take(this.obs); if (!o) { this.short = (this.short || 0) + 1; return null; } o.kind = kind; o.type = KINDS[kind].type; o.lane = lane; o.tier = tier; o.y = tier === 3 ? ROOF : TIER_Y[tier]; o.x = side ? TIER_X[tier] : KINDS[kind].wide ? 0 : lane * LANE; o.wide = !!KINDS[kind].wide; o.by = null; o.s = s; o.side = side; if (by) this.send(o); o.old = this.age >= AGE.old; o.hit = o.passed = o.going = o.seen = false; o.fade = 1; o.clr = 9; this.give(o); return o; }
+    if (kind === 'leaf_heap' && this.age >= AGE.old) kind = 'snow_slump'; const o = take(this.obs); if (!o) { this.short = (this.short || 0) + 1; return null; } o.kind = kind; o.type = KINDS[kind].type; o.lane = lane; o.tier = tier; o.y = tier === 3 ? ROOF : TIER_Y[tier]; o.x = side ? TIER_X[tier] : KINDS[kind].wide ? 0 : lane * LANE; o.wide = !!KINDS[kind].wide; o.by = null; o.s = s; o.side = side; if (by) this.send(o); o.old = this.age >= AGE.old; o.hit = o.passed = o.going = o.seen = false; o.veil = 0; o.fade = 1; o.clr = 9; this.give(o); return o; }
   addPlat(q) { if (this.inSky(q)) return; const p = take(this.plats), k = PLATS[q.kind]; if (!p) { this.short = (this.short || 0) + 1; return; } p.kind = q.kind; p.s = q.s; p.len = q.len; p.x = q.x; p.x1 = q.x1; p.y = q.y; p.y1 = q.y1; p.tier = q.tier; p.seed = q.seed; p.t = -1; p.gone = false; p.dip = p.fall = 0; p.bounce = !!k.bounce; p.ride = !!k.ride; p.ds = q.s; p.up = 0; p.hard = q.hard; p.ha = q.ha; p.hb = q.hb; p.back = q.back; p.shut = q.shut; p.hw = q.hw; p.flat = q.flat; p.plate = p.ride ? p.back ? 4 : p.len / 4 : 0; this.give(p); }
   // Whoever sends it is only set up if there is time to see them do it; otherwise the thing simply lies there.
   canSend(s) { return this.actors.free.length > 0 && (s - this.s) / Math.max(this.speed, 8) >= SEND.wind; }
@@ -181,6 +184,7 @@ export class Sim {
       default: s = a.s; y = a.y; // stands still where send() put them
     } a.x = x; a.y = y; a.s = s;
   }
+  addPick(kind, s, x, y) { const p = take(this.picks); if (!p) return null; p.kind = kind; p.s = s; p.x = x; p.y = y; this.give(p); return p; }
   addCoin(x, s, y = 0.55) { const c = take(this.coins); if (!c) { this.short = (this.short || 0) + 1; return; } c.x = x; c.s = s; c.y = y; c.pull = 0; this.give(c); }
   addMark(kind, s, x, k) { const m = take(this.marks); if (!m) return null; m.kind = kind; m.s = s; m.x = x; m.y = 0; m.k = k; this.give(m); return m; }
   has(k) { return this.powers[k].on; }
@@ -197,7 +201,7 @@ export class Sim {
     else if (what === 'slide') { const was = b.air; b.slide(); if (b.slid) this.slidNow(); else if (was && b.fast) this.on('fall'); }
     else if (what === 'event') this.callEvent();
   }
-  took() { this.tookS = this.s; this.recover = 0; this.tookY = this.b.y; this.b.jumped = false; this.aim(); this.clip = this.pickClip(); this.clipT = 0; this.on('jump'); this.on('clip', this.clip); }
+  took() { this.tookS = this.s; this.recover = 0; this.tookY = this.b.y; this.b.jumped = false; if (Math.abs(this.b.y - this.twin.y) < TWIN.near) this.twinHop(MOVE.height, MOVE.air); this.aim(); this.clip = this.pickClip(); this.clipT = 0; this.on('jump'); this.on('clip', this.clip); }
   slidNow() { this.slidS = this.s; this.b.slid = false; this.clip = 'slide'; this.clipT = 0; this.on('slide'); }
   // What passes under him during the 0.7 s in the air, for the picture only: chef.js brings the hand down onto it.
   underJump() {
@@ -218,21 +222,23 @@ export class Sim {
   }
   get eventReady() { if (!(this.meter >= 1 && this.mode === 'run' && this.route === 'corridor' && this.inG < 0 && !this.ev.on && !this.shrine.open && !this.b.leap && !this.laneLocked)) return false; const t = Math.floor(this.s / TILE), e = this.dropTile; for (let i = t; i < e; i++) if (this.sideOf(i) >= 0 || gauntletAt(this.prog(i)) >= 0) return false; const k = highStep(this.prog(e)); if (k <= 0 || this.s < (e - k) * TILE - 8) return true; const P = this.plats.live; for (let i = 0; i < P.length; i++) if (P[i].back) return false; return true; } // what starts exactly at the drop simply waits until after the ravine
   // ---- the smaller breaks: a cedar in the side view, a water wheel anywhere else. So a press is answered within 6 s, wherever he is ----
-  get breakFree() { return this.meter >= 1 && this.mode === 'run' && !this.shrine.open && !this.b.leap && !this.part && !this.waiting && (this.turn === 0 || this.turn === 1); }
+  get breakFree() { return this.meter >= 1 && this.breakRoom; }
+  get breakRoom() { return this.mode === 'run' && !this.shrine.open && !this.b.leap && !this.part && !this.waiting && (this.turn === 0 || this.turn === 1); }
   get cedarSpot() { // where the trunk's foot lands, or -1: never before it is down, and with room for the walk on top. Decks that reach past it are cut short there
     if (!this.side || this.route !== 'corridor') return -1; const a = this.sideOf(Math.floor(this.s / TILE)); if (a < 0 || a === this.cedarA) return -1;
     const at = this.s + 2.7 * Math.max(this.speed, 8); return sideOut(a, this.sideLen(a)) - at < 12 + 8 + PLATS.plat_ramp.len + 0.6 * worstSpeed(at) ? -1 : at;
   }
   get canBreak() { return this.eventReady || this.boss.canBlow || this.breakFree && (this.side || this.route === 'ravine'); } // the bell is free to go off at once
-  startPart(id, s, hit) { this.asked = false; this.meter = 0; this.part = { id, s, t: 0, hit }; this.on('partStart', { id, at: s }); return true; }
-  smallBreak() {
-    if (!this.breakFree) return false; const at = this.cedarSpot;
+  startPart(id, s, hit, free) { if (!free) { this.asked = false; this.meter = 0; } this.part = { id, s, t: 0, hit }; this.on('partStart', { id, at: s }); return true; }
+  selfBreak(pays) { const B = this.brk; if (!this.breakRoom || this.ev.on || this.dragon.on || this.inG >= 0) return false; this.brkOn = false; this.brkS = B.s; this.coinsGot += pays; return this.smallBreak(true); } // the Master's Trial is won: it goes by itself and leaves the bell alone
+  smallBreak(free = false) {
+    if (!(free ? this.breakRoom : this.breakFree)) return false; const at = this.cedarSpot;
     if (at >= 0) {
       this.cedarA = this.sideOf(Math.floor(this.s / TILE)); this.plan.cedarAt = at; this.wipe(this.s + 5, 1e9); this.actorsFrom(this.s + 5);
       this.dropFrom(this.coins, at); this.dropFrom(this.picks, at); this.dropFrom(this.marks, at); this.dropFrom(this.plats, at); for (let i = this.plats.live.length - 1; i >= 0; i--) { const p = this.plats.live[i], L = PLATS[p.kind].len; if (p.s + p.len <= at || p === this.b.on) continue; const n = p.ride ? 0 : Math.floor((at - p.s) / L + 1e-6); if (n) p.len = n * L; else { this.back(p); drop(this.plats, i); } } this.plan.lastS = at; this.plan.safe = 0; this.plan.lastAct = 0; this.nextTile = Math.min(this.nextTile, Math.floor(at / TILE)); while (this.nextTile <= this.tile + AHEAD) this.lay(this.nextTile++);
-      return this.startPart('cedar', at, 2.2);
+      if (this.bets) this.stakes.relaid(at); return this.startPart('cedar', at, 2.2, free);
     }
-    this.wipe(this.s + 3, this.s + 10 + 4.4 * Math.max(this.speed, 9)); return this.startPart('wheel', this.s + 8, 0.9);
+    this.wipe(this.s + 3, this.s + 10 + 4.4 * Math.max(this.speed, 9)); return this.startPart('wheel', this.s + 8, 0.9, free);
   }
   partStep(dt) {
     const p = this.part; if (p) { const was = p.t; p.t += dt; if (was < p.hit && p.t >= p.hit) this.on('partHit', { id: p.id }); if (p.t > 5.2) this.part = null; }
@@ -249,7 +255,7 @@ export class Sim {
     this.plan.clearA = this.to; this.plan.clearB = this.to + 1;
     // everything from the drop onwards is laid again, as ravine
     this.dropFrom(this.coins, this.ev.s); this.dropFrom(this.picks, this.ev.s); this.dropFrom(this.marks, this.ev.s); this.dropFrom(this.plats, this.ev.s); this.actorsFrom(this.s + 5); this.plan.lastS = this.ev.s + 28; this.plan.safe = 0; this.plan.lastAct = 0; this.nextTile = Math.min(this.nextTile, i); while (this.nextTile <= this.tile + AHEAD) this.lay(this.nextTile++);
-    this.on('event', this.ev.s); return true;
+    if (this.bets) this.stakes.relaid(this.ev.s - 12); this.on('event', this.ev.s); return true;
   }
   dropFrom(p, s) { for (let i = p.live.length - 1; i >= 0; i--) if (p.live[i].s >= s && p.live[i] !== this.gate) { this.back(p.live[i]); drop(p, i); } }
   actorsFrom(s) { for (let i = this.actors.live.length - 1; i >= 0; i--) { const a = this.actors.live[i]; if (a.at >= s) { if (a.o) a.o.by = null; this.back(a); drop(this.actors, i); } } }
@@ -258,7 +264,7 @@ export class Sim {
   // ---- shrine: the chef slows to a walk while you choose ----
   openShrine() { // the plate is cooked first, then two skills are offered
     const h = this.shrine, c = this.cook, k = this.sk; h.open = true; h.sel = 0; h.note = h.dish = ''; for (let i = 0; i < 3; i++) h.from[i] = c.plate[i];
-    if (c.full) { h.dish = c.cook(); this.on('dishCooked', { dish: h.dish }); } h.t = h.full = h.dish ? 6.5 : 5;
+    if (c.full) { h.dish = c.cook(); this.on('dishCooked', { dish: h.dish }); if (h.dish === 'heart') { this.coinsGot += NUM.pay; this.cx = this.b.x; this.cy = this.b.y + 1; this.on('coin', NUM.pay); } /* the first hit is on the house */ } if (this.mend) { this.mend = false; this.power('shield'); } h.t = h.full = h.dish ? 6.5 : 5;
     k.offer(); this.deal(); if (k.gift()) this.power('cat'); this.on('shrine', { dish: h.dish, strong: h.strong });
   }
   get xpCost() { return xpCost(this.xpPaid); }
@@ -278,8 +284,8 @@ export class Sim {
   }
   shrinePick(i) {
     const h = this.shrine, k = this.sk, id = i >= 0 ? h.offers[i] : ''; if (!h.open) return ''; if (!id) { this.closeShrine(); return ''; }
-    const out = h.replaces[i], move = k.special, strong = h.levels[i] > k.lv[id] + 1; k.take(id, out ? k.slots.indexOf(out) : -1); if (strong) { this.xp -= this.xpCost; this.xpPaid++; k.lv[id] = h.levels[i]; }
-    if (out) this.on('skillLost', { id: out }); this.on('skillGained', { id, style: SKILLS[id].style, level: k.lv[id], strong }); if (k.special && k.special !== move) this.on('specialReady', { style: k.special }); this.closeShrine(id); return id;
+    const out = h.replaces[i], move = k.special, strong = h.levels[i] > k.lv[id] + 1; k.take(id, out ? k.slots.indexOf(out) : -1); if (strong) { this.xp -= this.xpCost; this.xpPaid++; k.lv[id] = h.levels[i]; } const now = k.ready(id);
+    if (out) this.on('skillLost', { id: out }); this.on('skillGained', { id, style: SKILLS[id].style, level: k.lv[id], strong }); if (k.special && k.special !== move) this.on('specialReady', { style: k.special }); if (now === 'food') this.eat('food_' + this.cook.any()); else if (now === 'shield') this.power(now); else if (now) this.on('skillUsed', { id }); this.closeShrine(id); return id;
   }
   closeShrine(id = '') { if (!this.shrine.open) return; this.shrine.open = false; this.on('shrineClose', { id }); }
 
@@ -287,48 +293,68 @@ export class Sim {
   checkStage() { const w = stageOf(this.age); if (w === this.want || w === 'young' || this.want === 'old') return; /* a year or two back never undoes a stage */ this.want = w; if (this.gate) return; const i = Math.ceil((this.s + Math.max(14, this.speed * 1.3)) / TILE); let at = i; while (this.sideOf(at) >= 0 || bossGateAt(this.prog(at)) >= 0 || highAt(this.prog(at)) >= 0) at++; this.gate = this.addMark('torii_gate_age', at * TILE, 0, 0); if (!this.gate) { this.stage = w; this.on('stage', w); } }
   strike(o) {
     if (this.mode !== 'run' || this.inv > 0 || this.has('dash') || this.b.leap || this.shrine.open) return 'ignored';
-    const { cook, sk, b } = this;
-    if (sk.safe > 0) return this.pass(o, 'cloud'); if (sk.counter > 0) return this.smash(o, 'counter'); if (sk.slam(b.fast || this.t - this.slamT < 0.25)) return this.smash(o, 'drop'); if (cook.slideSmash(b.sliding)) return this.smash(o, '');
+    const { cook, sk, b } = this, bets = this.bets && this.stakes;
+    if (sk.safe > 0) { if (bets) bets.knock(); return this.pass(o, 'cloud'); } if (sk.counter > 0) { this.score += CUT.counter * scoreMul(this.age); return this.smash(o, 'counter'); } if (sk.slam(b.fast || this.t - this.slamT < 0.25)) return this.smash(o, 'drop'); if (cook.slideSmash(b.sliding) || bets && bets.drop()) return this.smash(o, '');
+    if (bets) bets.knock(); // from here on something else pays for him, or he does: no bet survives it
     if (this.has('shield')) { o.hit = true; this.streak = 0; this.end('shield'); this.inv = 0.6; o.going = true; this.on('shieldBreak'); return 'saved'; }
     if (this.pw.twinSaves()) { this.streak = 0; this.pass(o, ''); this.inv = 0.6; this.twinOff(); this.on('twinGone', { x: this.twin.x }); return 'saved'; }
     if (sk.lunch(cook.n)) { this.lose(); return this.pass(o, 'lunch'); }
-    const n = cook.payHit(this.coinsGot); if (n > 0) { this.coinsGot -= n; this.on('coinPay', { n }); return this.pass(o, ''); }
-    const cost = nextCost(this.deaths) + sk.extraYears, last = wouldEnd(this.age, cost);
+    const n = cook.payHit(this.coinsGot); if (n > 0) { this.coinsGot -= n; this.on('coinPay', { n }); if (bets) { if (bets.is('blind')) this.coinsGot -= Math.min(n, this.coinsGot); bets.boilHit(); } return this.pass(o, ''); }
+    const cost = (nextCost(this.deaths) + sk.extraYears) * (bets && bets.is('blind') ? 2 : 1), last = wouldEnd(this.age, cost);
     if (last && sk.lastHelping()) { this.younger(5); this.ahead(); this.on('special', { style: 'broth' }); this.pass(o, ''); this.inv = 2; return 'saved'; }
     this.streak = 0; o.hit = o.going = true; o.fade = 0.8; // what he ran into gives way, so he is never lost inside it
     this.hitKind = o.kind; this.hits++; this.hitT = 0.5; this.clip = 'hit'; this.clipT = 0; this.recover = 0.5;
-    if (last) { this.on('hit', 0); this.beginGrace(); return 'ended'; }
+    if (bets) bets.boilHit(); if (last) { this.on('hit', 0); this.beginGrace(); return 'ended'; }
     this.age += cost; this.deaths++; this.inv = AGE.safe; if (this.inG >= 0) this.clean = false;
-    if (this.b.on || this.b.y > 0.1) this.b.sliding = false; else { this.b.centre(); this.px = this.b.x; } this.on('hit', cost); this.on('age', cost); this.checkStage(); this.lose(); if (sk.hit()) { this.ahead(); this.on('skillUsed', { id: 'counter' }); } return 'aged';
+    if (this.b.on || this.b.y > 0.1) this.b.sliding = false; else { this.b.centre(); this.px = this.b.x; } this.on('hit', cost); this.on('age', cost); this.checkStage(); if (this.hits > 1) this.lose(); /* the first hit of a run never costs food (the owner) */ if (sk.hit()) { this.ahead(); this.on('skillUsed', { id: 'counter' }); } return 'aged';
   }
   pass(o, id) { o.hit = o.going = true; this.inv = Math.max(this.inv, 1); if (id) this.on('skillUsed', { id }); return 'saved'; } // it gives way and costs nothing
-  smash(o, id) { o.hit = o.going = true; this.on('smash'); if (id) this.on('skillUsed', { id }); if (this.sk.cuts) { this.score += CUT.score * scoreMul(this.age); this.fill(CUT.bell); } if (this.sk.smash()) { this.ahead(); this.on('special', { style: 'blade' }); } return 'saved'; }
+  smash(o, id) { o.hit = o.going = true; this.on('smash', o); if (id) this.on('skillUsed', { id }); if (this.sk.cuts) { this.score += CUT.score * scoreMul(this.age); this.fill(CUT.bell); } if (this.sk.smash()) { this.ahead(); this.on('special', { style: 'blade' }); } return 'saved'; }
   ahead() { const from = this.s, to = this.s + Math.max(20, this.speed * 1.6); this.wipe(from, to); this.on('inkSweep', { from, to }); }
   lose() { const c = this.cook, kind = c.hit(); if (kind) this.on('ingredientLost', { kind, n: c.n, x: this.b.x }); }
   younger(years) { const was = this.age; this.age = Math.max(AGE.start, this.age - years); if (this.age < was) this.on('younger', { years: was - this.age }); }
-  beginGrace() { this.mode = 'grace'; this.graceT = 0; this.left = AGE.grace; this.entry = this.speed; this.inv = 0; for (const o of this.obs.live) o.going = true; this.on('grace'); }
+  beginGrace() { this.stakes.stop(); this.mode = 'grace'; this.graceT = 0; this.left = AGE.grace; this.entry = this.speed; this.inv = 0; for (const o of this.obs.live) o.going = true; this.on('grace'); }
   loseCount(n) { this.deaths = Math.max(0, this.deaths - n); }
-  fill(k) { const was = this.meter; this.meter = Math.min(1, was + k); if (was < 1 && this.meter >= 1) this.on('meterFull'); }
+  fill(k) { if (this.bets && this.stakes.noFill) return; const was = this.meter; this.meter = Math.min(1, was + k); if (was < 1 && this.meter >= 1) this.on('meterFull'); }
   gauntlet(i) {
     const g = gauntletAt(this.prog(i)); if (g === this.inG) return;
-    if (this.inG >= 0) { this.boss.end(this.clean); this.journey.beaten[this.inG] = true; if (this.up.apron > 2 || this.up.apron > 1 && !this.inG && !this.loop) this.power('shield'); const d = GAUNTLETS[this.inG]; if (this.clean) { const n = gauntletReward(this.age, d); this.loseCount(n); this.fill(NEAR.clean); this.on('gauntletClear', n); if (!this.ev.on && !this.dragon.on && this.pw.dragonHere('boss')) this.layDragon(26); } else this.on('gauntletFail'); }
+    if (this.inG >= 0) { this.boss.end(this.clean); if (this.bets) this.stakes.bossEnd(this.clean); this.journey.beaten[this.inG] = true; if (this.up.apron > 2 || this.inG < this.up.apron && !this.loop) this.power('shield'); const d = GAUNTLETS[this.inG]; if (this.clean) { const n = gauntletReward(this.age, d); this.loseCount(n); this.fill(NEAR.clean); this.on('gauntletClear', n); if (!this.ev.on && !this.dragon.on && this.pw.dragonHere('boss')) this.layDragon(26); } else this.on('gauntletFail'); }
     this.inG = g; this.clean = g >= 0; if (g >= 0) this.on('gauntletStart', g); if (g >= 0 && BOSS_ON[g]) this.boss.start(g, this.seed, i * TILE, loopAt(this.prog(i)));
   }
 
   // ---- powers ----
   eat(kind) { // five foods go on the plate; the sake cup calms the next hit, blossom fills the bell
-    const k = kind.slice(5), c = this.cook; if (c.add(k)) { this.on('plate', { kind: k, n: c.n }); return; }
+    const k = kind.slice(5), c = this.cook; if (this.bets) this.stakes.ate(kind); if (c.add(k)) { this.on('plate', { kind: k, n: c.n }); return; }
     if (kind === 'token_sake') this.loseCount(1); else if (kind === 'food_blossom') this.fill(0.2); this.on('food', { kind, n: 0 });
   }
   power(k) {
+    if (this.bets && this.stakes.is('trial') && k !== 'cat') return; // no powers during the Master's Trial
     if (k === 'cat') { this.deaths = 0; this.on('power', 'cat'); return; }
     if (k === 'dragon' && (this.ev.on || this.b.leap || this.dragon.on)) k = 'twin'; // no room in the sky just now
     const p = this.powers[k], d = POWER[k]; if (!d) return; p.n = p.on ? Math.min(p.n + 1, d.max) : 1; p.on = true; p.full = d.t + (k === 'magnet' && this.up.magnet || 0) || 1; p.t = d.t ? Math.max(p.t, p.full) : 0;
     if (k === 'purge') { const from = this.s, to = this.s + Math.max(40, this.speed * 2 + 8); this.wipe(from, to); this.quiet = 2; if (this.inG >= 0) this.clean = false; this.on('inkSweep', { from, to }); } // saves your life, not your reward
-    else if (k === 'twin') { this.pw.twinOn(this.b.lane); if (!this.twin.on) this.twin.x = this.b.x; this.twin.on = true; } else if (k === 'dragon') this.ride(); else if (k === 'spring') this.hop();
+    else if (k === 'twin') { this.pw.twinOn(this.b.lane); if (!this.twin.on) this.twinStart(); this.twin.on = true; } else if (k === 'dragon') this.ride(); else if (k === 'spring') this.hop();
     this.on('power', k);
   }
   twinOff() { const p = this.powers.twin; if (p.on) { p.on = false; p.t = p.n = 0; this.twin.on = false; this.on('powerEnd', 'twin'); } }
+  // ---- the twin keeps to his OWN path: the floor under his own lane, never the chef's height (the owner, 30 Dec) ----
+  // The highest floor under x that is not above `most`; `own` = the deck he is on already, the only one that may carry him up. Lifts, springs and shut ramps are the chef's, not his. null = the ground
+  twinFloor(x, most, own) { const L = this.plats.live, s = this.s; let best = null, y = 0.05; for (let i = 0; i < L.length; i++) { const p = L[i]; if (s < p.s || s > p.s + p.len || p.gone || p.shut || p.bounce || p.ride || !p.tier || Math.abs(x - depthAt(p, s)) > (p.back ? p.hw : TWIN.half)) continue; const h = topAt(p, s) - p.dip; if ((h >= y || p === own && !best) && (h <= most || p === own)) { y = h; best = p; } } return best; }
+  twinTop(p) { return p ? topAt(p, this.s) - p.dip : 0; }
+  twinStart() { // beside the chef if there is floor there at the chef's own level, else on the ground
+    const w = this.twin, b = this.b, lane = this.pw.twinLane, own = b.ride ? 0 : b.air ? this.stoodY : b.y, p = own > 0.3 ? this.twinFloor(lane * LANE, own + TWIN.near, null) : null, h = this.twinTop(p);
+    w.x = b.x; w.lane = lane; w.air = w.hop = false; w.vy = 0; w.deck = p && h > own - TWIN.near ? p : null; w.y = w.cap = w.deck ? h : 0;
+  }
+  twinHop(height, air) { const w = this.twin; if (!w.on || w.air) return; w.air = w.hop = true; w.vy = 4 * height / air; w.g = 8 * height / (air * air); w.cap = w.y; w.last = w.deck; w.deck = null; }
+  twinStep(dt) {
+    const w = this.twin, x = w.x; if (!w.air) {
+      const p = this.twinFloor(x, w.y + 0.06, w.deck), h = this.twinTop(p); if (h >= w.y - 0.3) { w.deck = p; w.y = h; return; }
+      w.air = true; w.hop = false; w.vy = 0; w.g = G; w.cap = w.y; w.last = null; w.deck = null; // his floor ended: down to the next one below, starting gently, as the chef steps off a ledge
+    }
+    if (w.hop && this.b.fast && w.vy > -MOVE.fall) w.vy = -MOVE.fall; // he comes down with the chef
+    w.y += w.vy * dt - 0.5 * w.g * dt * dt; w.vy -= w.g * dt; if (w.vy >= 0) return;
+    const p = this.twinFloor(x, w.cap + 0.06, w.last), h = this.twinTop(p); if (w.y <= h) { w.y = h; w.vy = 0; w.air = w.hop = false; w.deck = p; w.last = null; }
+  }
   // Spring: onto the highest deck he can come down on within a second or two, or a plain high hop. The spot is empty when he lands.
   hop() {
     const b = this.b, L = this.plats.live, v = Math.max(this.speed, 6), p = this.powers.spring; if (b.leap) { p.on = false; return; } let y = 0, far = 0;
@@ -355,7 +381,7 @@ export class Sim {
   // cooking, skills, twin and ride, every step
   extras(dt) {
     const c = this.cook, k = this.sk, b = this.b, w = this.twin, was = c.dish; c.step(dt); if (was && !c.dish) this.on('dishEnd', { dish: was }); const safe = k.safe; if (k.step(dt)) { this.younger(WARM); this.on('skillUsed', { id: 'bowl' }); }
-    this.pw.step(dt, b.lane); if (w.on) { w.t = this.powers.twin.t = this.pw.twin; w.lane = this.pw.twinLane; w.x += (w.lane * LANE - w.x) * (1 - Math.exp(-9 * dt)); if (!(this.pw.twin > 0)) this.twinOff(); }
+    this.pw.step(dt, b.lane); if (w.on) { w.t = this.powers.twin.t = this.pw.twin; w.lane = this.pw.twinLane; w.x += (w.lane * LANE - w.x) * (1 - Math.exp(-9 * dt)); this.twinStep(dt); if (!(this.pw.twin > 0)) this.twinOff(); }
     if (!this.wasUp && b.on && b.y > 1.2) { this.wasUp = true; k.climb(); if (k.safe > safe && k.safe > 0) this.on('skillUsed', { id: 'cloud' }); }
     else if (this.wasUp && !b.on && !b.air) { this.wasUp = false; if (k.landed()) { this.ahead(); this.on('special', { style: 'wind' }); } }
   }
@@ -380,9 +406,9 @@ export class Sim {
     this.s += this.speed * dt; b.key = this.has('dash') || this.has('spring') || this.t < this.keyT;
     const slam = b.fast; b.step(dt, this.s, this.plats.live); if (slam && b.landed) this.slamT = this.t; this.rideStep(); this.clipT += dt; this.decks(dt); if (b.bounced) { this.keyT = this.t + KEY.bounce; this.aim(); this.clip = 'bounce'; this.clipT = 0; this.vault = null; this.landing = false; this.hopKind = b.hop.kind; b.hop.t = 0; this.on('bounce', b.hop); this.on('clip', this.clip); } if (b.off && !b.landed) { this.aim(); this.vault = null; this.landing = false; this.clip = b.skip ? 'drop' : 'ledge'; this.clipT = 0; this.on(b.skip ? 'dropThrough' : 'ledgeOff'); this.on('clip', this.clip); } this.landT += dt; if (b.landed) this.land(); if (b.jumped) this.took(); if (b.slid) this.slidNow();
     if (this.recover > 0) this.recover -= dt; if (this.stumble > 0) this.stumble -= dt;
-    this.viewStep(dt); this.choose();
+    if (!b.air) this.stoodY = b.y; this.viewStep(dt); this.choose();
     if (this.mode === 'run') { const m = scoreMul(this.age) * (this.route === 'ravine' ? RAVINE.score : 1); this.score += (this.s - this.ps) * m; for (let i = 0; i < P.length; i++) { const k = P[i], p = this.powers[k]; if (p.on && k !== 'twin' && k !== 'dragon' && p.t > 0 && (p.t -= real) <= 0) this.end(k); } this.extras(dt); }
-    this.refresh(); if (this.mode !== 'run') this.boss.stop(); else this.boss.step(dt, this.s, this.speed); this.sends(dt); this.obstacles(dt); this.collect(dt); this.landmarks(dt); this.partStep(dt); if (this.ev.on) this.eventStep(dt); if (this.mode === 'run') { this.highRoad(); if (++this.lap % 4 === 0) this.progress(); }
+    this.refresh(); if (this.mode !== 'run') this.boss.stop(); else this.boss.step(dt, this.s, this.speed); this.sends(dt); this.obstacles(dt); this.collect(dt); this.landmarks(dt); this.partStep(dt); if (this.ev.on) this.eventStep(dt); if (this.mode === 'run') { this.highRoad(); if (++this.lap % 4 === 0) this.progress(); if (this.bets) this.stakes.step(dt); }
   }
   // ---- high roads, the way to the next boss, things a PATHBREAKER could break ----
   highRoad() {
@@ -398,7 +424,7 @@ export class Sim {
     let n = 0; while (n < 2 && u >= GAUNTLETS[n].start + GAUNTLETS[n].len) n++; const a = n ? GAUNTLETS[n - 1].start + GAUNTLETS[n - 1].len : 0; J.next = n; J.k = clamp((u - a) / (GAUNTLETS[n].start - a), 0, 1);
     const l = Math.min(5, Math.floor(J.k * 6 + 0.05)); if (l !== J.lantern) { J.lantern = l; if (l) this.on('lantern', { n: l }); }
     if (!this.brkOn) return; const B = this.brk; B.ready = this.meter; B.near = clamp(1 - (B.s - this.s) / 60, 0, 1);
-    if (this.s > B.s) { this.brkOn = false; this.brkS = B.s; if (this.meter < 1 && !this.part && !this.ev.on) this.on('breakMiss', { pct: Math.round(this.meter * 100), kind: B.kind }); }
+    if (this.s > B.s) { this.brkOn = false; this.brkS = B.s; if (this.meter < 1 && !this.part && !this.ev.on && !this.autoBreak) this.on('breakMiss', { pct: Math.round(this.meter * 100), kind: B.kind }); }
   }
   get breakable() { return this.brkOn ? this.brk : null; }
   get loop() { return this.journey.loop; }
@@ -461,20 +487,21 @@ export class Sim {
     if (lead <= NEAR.late || o.type === LOW && o.clr < NEAR.spare) this.closeCall();
   }
   closeCall() {
-    this.near++; this.streak++; if (this.t - this.nearT < KEY.near) this.keyT = Math.max(this.keyT, this.t + KEY.hold); this.nearT = this.t; const xp = NEAR.xp * xpRate(this.age); this.xp += xp; this.fill(NEAR.meter); this.on('near', xp); if (this.stolen) { const n = this.stolen; this.stolen = 0; this.coinsGot += n; this.on('coinBack', n); }
+    this.near++; this.streak++; if (this.t - this.nearT < KEY.near) this.keyT = Math.max(this.keyT, this.t + KEY.hold); this.nearT = this.t; const bets = this.bets && this.stakes, xp = NEAR.xp * xpRate(this.age) * (this.boil.on ? 2 : 1); this.xp += xp; if (bets) bets.close(); this.fill(NEAR.meter); this.on('near', xp); if (this.stolen) { const n = this.stolen; this.stolen = 0; this.coinsGot += n; this.on('coinBack', n); }
     if (this.streak >= NEAR.streak) { this.streak = 0; this.payouts++; this.loseCount(1); this.on('streak', this.payouts); }
     if (this.sk.near()) { let b = null; const L = this.obs.live; for (let i = 0; i < L.length; i++) { const o = L[i]; if (!o.going && !o.passed && !o.hit && o.s > this.s && o.type !== SLIP && inWay(o, this.b) && Math.abs(o.y - this.floor) < 1 && (!b || o.s < b.s)) b = o; } this.loseCount(1); if (b) this.smash(b, 'swift'); }
-    const c = this.cook.near(); if (c === 'dash') { if (!this.b.ride) { const p = this.powers.dash; p.on = true; p.n = 1; if (p.t < NUM.dash) p.full = p.t = NUM.dash; this.on('power', 'dash'); } this.coinsGot += NUM.dashPay; } else if (c === 'power') this.power(BAG[this.cook.dice.int(BAG.length)]);
+    const c = this.cook.near(this.boil.on); if (c === 'dash') { if (!this.b.ride && !(bets && bets.is('trial'))) { const p = this.powers.dash; p.on = true; p.n = 1; if (p.t < NUM.dash) p.full = p.t = NUM.dash; this.on('power', 'dash'); } this.coinsGot += this.boil.on ? BOIL.dashPay : NUM.dashPay; } else if (c === 'power') this.power(BAG[this.cook.dice.int(BAG.length)]);
   }
   collect(dt) {
     const b = this.b, s = this.s, mag = this.has('magnet') || b.ride, reach = b.air && !b.ride ? this.sk.airReach : 0, w = this.twin, my = b.y + b.tall * 0.55, mx = b.x + this.dx;
     for (let i = this.coins.live.length - 1; i >= 0; i--) {
       const c = this.coins.live[i], d = c.s - s;
-      if (d > 11 || d < -3) continue;
-      if (c.pull > 0 || d < 9 && d > -1 && mag || reach && d < reach && d > -1) { c.pull = Math.min(1, c.pull + dt * 3.2); const k = c.pull * c.pull; c.x += (mx - c.x) * k; c.y += (my - c.y) * k; c.s += (s - c.s) * k; }
-      if (Math.abs(c.s - s) < 0.75 && (this.side || Math.abs(c.x - mx) < 0.95 || w.on && Math.abs(c.x - w.x) < 0.95) && c.y > b.y - 0.4 && c.y - 0.2 < b.y + b.tall) { const n = this.cook.coin(this.sk.coin(1, !!b.on || b.ride, b.air && !b.ride), this.route === 'ravine'), f = this.cook.coinFill(); if (f) this.fill(f); this.coinsGot += n; this.cx = c.x; this.cy = c.y; this.on('coin', n); this.back(c); drop(this.coins, i); }
+      if (d > 19 || d < -3) continue;
+      if (c.pull > 0 || d < 9 && d > -1 && mag || reach && d < reach && d > -1 || this.boil.on && d < BOIL.reach && d > -1 && Math.abs(c.x - mx) + Math.abs(c.y - my) < BOIL.wide) { c.pull = Math.min(1, c.pull + dt * 3.2); const k = c.pull * c.pull; c.x += (mx - c.x) * k; c.y += (my - c.y) * k; c.s += (s - c.s) * k; }
+      const by = Math.abs(c.s - s) < 0.75, his = by && (this.side || Math.abs(c.x - mx) < 0.95) && c.y > b.y - 0.4 && c.y - 0.2 < b.y + b.tall; // the twin gathers at his own height, not at the chef's
+      if (his || by && w.on && (this.side || Math.abs(c.x - w.x) < 0.95) && c.y > w.y - 0.4 && c.y - 0.2 < w.y + b.tall) { const n = this.bets ? this.stakes.coin(his ? !!b.on || b.ride : !!w.deck, his ? b.air && !b.ride : w.air) : this.cook.coin(his ? this.sk.coin(1, !!b.on || b.ride, b.air && !b.ride) : this.sk.coin(1, !!w.deck, w.air), this.route === 'ravine'), f = this.cook.coinFill(); if (f) this.fill(f); this.coinsGot += n; this.cx = c.x; this.cy = c.y; this.on('coin', n); this.back(c); drop(this.coins, i); }
     }
-    for (let i = this.picks.live.length - 1; i >= 0; i--) { const p = this.picks.live[i]; if (this.mode === 'run' && Math.abs(p.s - s) < 0.9 && (this.side || Math.abs(p.x - b.x) < 1.15) && b.y - p.y < 1 && p.y - b.y < 1.5) { const kind = p.kind, k = kind.slice(5); this.back(p); drop(this.picks, i); if (kind === 'token_sake' || kind.startsWith('food_')) this.eat(kind); else this.power(k); } }
+    for (let i = this.picks.live.length - 1; i >= 0; i--) { const p = this.picks.live[i]; if (this.mode === 'run' && Math.abs(p.s - s) < 0.9 && !(this.bets && p.kind.startsWith('pick_') && this.stakes.is('trial')) && (this.side || Math.abs(p.x - b.x) < 1.15) && b.y - p.y < 1 && p.y - b.y < 1.5) { const kind = p.kind, k = kind.slice(5); this.back(p); drop(this.picks, i); if (kind === 'token_sake' || kind.startsWith('food_')) this.eat(kind); else this.power(k); } }
   }
   landmarks() {
     if (this.mode !== 'run') return;
@@ -490,5 +517,5 @@ export class Sim {
     if (!e.leapt && this.s >= e.s - 0.8) { e.leapt = true; this.gap(); this.route = 'ravine'; this.on('drop'); }
     if (this.route === 'ravine' && this.s >= this.to * TILE - 0.8) { e.on = false; this.route = 'corridor'; this.from = this.to = -1; this.gap(); this.on('climb'); }
   }
-  gap() { if (this.b.ride) return; this.b.spring(3.4, 1.25); this.vault = null; this.clip = 'leap'; this.clipT = 0; } // the dragon simply flies over it
+  gap() { if (this.twin.y < 0.3) this.twinHop(3.4, 1.25); if (this.b.ride) return; this.b.spring(3.4, 1.25); this.vault = null; this.clip = 'leap'; this.clipT = 0; } // the dragon simply flies over it
 }

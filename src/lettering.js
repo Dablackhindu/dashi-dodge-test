@@ -13,6 +13,8 @@ export const CALLS = {
   streak:  { fill: GOLD, move: 'stack', size: 8.4, rank: 5, ms: 1500 },
   gauntlet:{ fill: PAPER, move: 'banner', size: 10, rank: 6, ms: 1700, back: 'red' },
   clear:   { fill: GOLD, move: 'burst', size: 11, rank: 6, ms: 1800 },
+  betwin:  { fill: GOLD, move: 'burst', size: 11, rank: 6, ms: 1900 }, // bets_view.js: a bet won, a bet lost
+  betlose: { fill: '#ffb3a1', move: 'banner', size: 8, rank: 5, ms: 2100, back: 'ink' },
   learn:   { fill: PAPER, move: 'plaque', size: 6.4, rank: 6, ms: 2300, back: 'wood' },
   stage:   { fill: GOLD, move: 'banner', size: 11, rank: 7, ms: 2200, back: 'ink' },
   hit:     { fill: '#ff4a2a', move: 'slam', size: 13, rank: 8, ms: 1400, back: 'ink' },
@@ -76,7 +78,7 @@ export const LETTER_CSS = () => `
 #hud .stamp{left:50%;top:11.5%;width:23vh;height:23vh;margin:-11.5vh}#hud .stamp svg{width:100%;height:100%}
 #hud .sweep{left:-12vw;right:-12vw;top:-1%;height:20%;background:center/100% 100% no-repeat}#hud .sweep.full{top:-6%;height:112%}
 /* the gold of PATHBREAKER stays on the top and the two edges: the path is never covered */
-#hud .goldbox{inset:0;overflow:hidden;opacity:1}#hud .goldbox.full{-webkit-mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8% 92%,#000 99%);mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8% 92%,#000 99%)}#hud .goldbox .sweep{position:absolute;opacity:0;will-change:transform,opacity}
+#hud .goldbox{inset:0;overflow:hidden;opacity:1}#hud .goldbox.full{-webkit-mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8%),linear-gradient(270deg,#000 1%,transparent 8%);mask:linear-gradient(#000 12%,transparent 25%),linear-gradient(90deg,#000 1%,transparent 8%),linear-gradient(270deg,#000 1%,transparent 8%)}#hud .goldbox .sweep{position:absolute;opacity:0;will-change:transform,opacity}
 #hud .stroke{left:-6vw;right:-6vw;top:3%;height:30%;background:var(--b-ink) center/100% 100% no-repeat;transform-origin:0 50%}
 #hud .slash{top:6%;bottom:6%;width:max(46px,7vw);background:var(--slash) center/100% 100% no-repeat}#hud .slash.l{left:0}#hud .slash.r{right:0}
 @media (orientation:portrait){#hud .call{top:26%}#hud .badge{left:12px;top:184px;font-size:22px}#hud .stamp{top:32%}#hud .sweep{top:21%;height:22%}#hud .stroke{top:22%;height:21%}#hud .chain{top:146px;font-size:36px}}
@@ -93,7 +95,7 @@ export function createCalls(root, onBig) {
   root.append(fx); const $ = s => fx.querySelector(s), box = $('.call'), badge = $('.badge'), chain = $('.chain'), sweep = $('.sweep'), stroke = $('.stroke'), sl = [$('.slash.l'), $('.slash.r')], ring = $('.ring.gold'), bits = $('.ring.bits'), bit = [...bits.querySelectorAll('path')], stamps = { gold: $('.stamp.gold'), ink: $('.stamp.ink'), red: $('.stamp.red') };
   const mq = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), on = new Map(), chef = { x: .5, y: .6 }; let rank = 0, until = 0, gone = 0, coins = 0, coinT = 0, queue = [], qt = 0;
   // one big message at a time: small news shrinks to the badge at the left, big news waits its turn (up to six seconds)
-  const later = () => { clearTimeout(qt); if (queue.length) qt = setTimeout(() => { if (performance.now() < until) return later(); const q = queue.shift(); if (performance.now() - q.at < 6000) api.call(...q.say); later(); }, Math.max(60, until - performance.now() + 40)); };
+  const later = () => { clearTimeout(qt); if (queue.length) qt = setTimeout(() => { if (performance.now() < until || offer()) return later(); const q = queue.shift(); if (performance.now() - q.at < 6000) api.call(...q.say); later(); }, Math.max(offer() ? 250 : 60, until - performance.now() + 40)); }, offer = () => root.classList.contains('offer'); // offer: a bet sign is up and keeps the top place
   const run = (e, f, ms, wait = 0, easing = 'linear', fill = wait ? 'backwards' : 'none') => { const a = e.animate(f, { duration: ms, delay: wait, easing, fill }); on.set(e, a); a.onfinish = () => { if (on.get(e) === a) on.delete(e); }; return a; }, one = (e, ...a) => { on.get(e)?.cancel(); return run(e, ...a); };
   const small = (text, colour = '') => { badge.innerHTML = plus(text); one(badge, api.calm ? FADE : [{ opacity: 0, transform: 'scale(1.8) rotate(-8deg)' }, { opacity: 1, transform: 'scale(1) rotate(-3deg)', offset: .1 }, { opacity: 1, transform: 'scale(1) rotate(-3deg)', offset: .82 }, { opacity: 0, transform: 'scale(.9) rotate(-3deg)' }], 1300); };
   const api = {
@@ -101,7 +103,7 @@ export function createCalls(root, onBig) {
     hold(kind) { api.scroll?.tuck(); rank = CALLS[kind].rank; until = performance.now() + CALLS[kind].ms; gone = until + 250; on.get(box)?.cancel(); },
     // the only door for words over the game. Returns true when it was shown big.
     call(kind, text, sub = '', fill = '') {
-      const c = CALLS[kind], now = performance.now(); if (now < until && c.rank < rank) { if (c.rank >= 6 && queue.length < 2) { queue.push({ at: now, say: [kind, text, sub, fill] }); later(); } else small(text.replace('|', ' ')); return false; }
+      const c = CALLS[kind], now = performance.now(); if (now < until && c.rank < rank || c.rank < 8 && offer()) { if (c.rank >= 6 && queue.length < 2) { queue.push({ at: now, say: [kind, text, sub, fill] }); later(); } else small(text.replace('|', ' ')); return false; }
       if (api.scroll?.open) { if (c.rank < 5) { small(text); return false; } api.scroll.tuck(); }
       rank = c.rank; until = now + c.ms * .8; gone = now + c.ms; onBig?.(); const calm = api.calm, mv = MOVES[c.move], lines = c.move === 'stack' ? text.split('|') : null, n = lines ? Math.max(...lines.map(l => l.length)) * 1.12 : text.length + (text[0] === '+' ? .6 : 0);
       const word = lines ? lines.map(l => `<span class="ln">${esc(l)}</span>`).join('') : c.move === 'split' ? `<span class="a">${esc(text)}</span><span class="b">${esc(text)}</span>` : c.move === 'snap' ? [...text].map(l => `<span>${plus(l)}</span>`).join('') : plus(text);

@@ -139,8 +139,9 @@ export function createSignals(scene, camera) {
   const update = (state, dt) => {
     const t = state.time || 0; uni.uTime.value = t; const ph = state.beat ?? (t * BPM / 60) % 1, beat = Math.exp(-ph * 4.2) * Math.min(1, ph * 30 + .3); uni.uBeat.value = beat; n = 0; const front = -(state.s || 0) - 95, behind = -(state.s || 0) + 1.5; // nothing he has passed is marked: a mark near the camera fills the picture
     for (let i = 0; i < count; i++) {
-      const m = marks[i], o = m.obj, p = o.position, z = m.size, u = o.userData; if (m.type === 2) { const near = on && o.visible && p.z > -(state.s || 0) - FAR && p.z < behind, L = u.sigEdge; for (let j = 0; j < L.length; j++) L[j].visible = near; }
-      if (!o.visible || p.z < front || p.z > behind) continue; const lift = u.inner && u.x0 !== undefined ? u.inner.position.y - u.x0 : 0, y = p.y + lift, k = Math.min(1, o.scale.x);
+      const m = marks[i], o = m.obj, p = o.position, z = m.size, u = o.userData; if (m.type === 2) { const near = on && o.visible && !(u.veil > .5) && p.z > -(state.s || 0) - FAR && p.z < behind, L = u.sigEdge; for (let j = 0; j < L.length; j++) L[j].visible = near; }
+      if (!o.visible || p.z < front || p.z > behind || u.veil >= 1) continue; const lift = u.inner && u.x0 !== undefined ? u.inner.position.y - u.x0 : 0, y = p.y + lift, k = Math.min(1, o.scale.x) * (1 - (u.veil || 0));
+      if (m.type === 2 && (Math.abs(o.rotation.x) > .05 || Math.abs(o.rotation.z) > .05) && !/^(umbrella|barrel)/.test(u.kind || '')) continue; // still upright or tumbling: no splash in the sky
       if (m.type === 2) add(p.x + z.cx, y + .03, p.z + z.cz, 2, z.w + 1.1, z.d + 1.7, k, (i * .37) % 1);
       else if (m.type === 3) add(p.x, y + .03, p.z, 3, Math.max(1.5, z.w), Math.max(3.2, z.d), k, 0);
       else { const r = Math.max(z.w, z.h) + (m.type ? .62 : .3); add(p.x, y + z.cy, p.z, m.type, r, r, k, 0); }
